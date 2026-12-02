@@ -1,0 +1,7 @@
+{
+  "currency": "EUR",
+  "items": [
+    { "reference": "mu-81", "description": "Harbour at Dusk, oil on panel", "quantity": 1, "unit_value_minor": 78000000 },
+    { "reference": "mu-93", "description": "North Quay, glazed stoneware", "quantity": 1, "unit_value_minor": 9200000 }
+  ]
+}

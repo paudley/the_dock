@@ -1,0 +1,6 @@
+act --port felixstowe --as rotterdam --id $3 offer-custody $1 felixstowe
+act --port felixstowe --as felixstowe take-custody $1 $3
+include unload $1
+act --port felixstowe --as felixstowe --id $4 offer-custody $1 $2
+act --port felixstowe --as $2 take-custody $1 $4
+act --port felixstowe --as $2 deliver $1

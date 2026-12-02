@@ -1,0 +1,5 @@
+act --port felixstowe --as felixstowe reserve $1
+act --port felixstowe --as crew-felixstowe-1 start-lift $1 crane-felixstowe-1 crew-felixstowe-1
+act --port felixstowe --as crew-felixstowe-1 finish-lift $1
+act --port felixstowe --as customs-felixstowe release-import $1
+expect $1 stage released

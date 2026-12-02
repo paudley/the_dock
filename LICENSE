@@ -1,0 +1,29 @@
+The Dock
+Copyright (c) 2026 Patrick Audley
+
+Software and examples
+
+You may use the first-party software under any one of the following
+licenses, at your option:
+
+    MIT                         LICENSES/MIT.txt
+    Apache License 2.0          LICENSES/Apache-2.0.txt
+    MulanPSL 2.0                LICENSES/MulanPSL-2.0.txt
+
+SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+This choice covers the Rust host, WebAssembly guests, web client, scenario
+scripts, shapes, fictional fixtures, tests and build configuration. It also
+covers the executable code examples in the documentation.
+
+Documentation and teaching materials
+
+The original Markdown prose, tables and diagrams in this repository are
+licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+See LICENSES/CC-BY-4.0.txt. When sharing or adapting these materials,
+credit Patrick Audley, link to The Dock and the license, and indicate changes.
+
+Third-party material
+
+Dependencies retain their respective licenses. The article and standards
+linked from this repository remain subject to their publishers' terms.

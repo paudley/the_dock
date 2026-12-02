@@ -1,0 +1,24 @@
+@prefix d: <urn:dock:> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+d:InputShape a sh:NodeShape ;
+  sh:targetClass d:Invocation ;
+  sh:property [ sh:path d:operation ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path d:subject ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path d:argument1 ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ] ;
+  sh:property [ sh:path d:argument2 ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ] ;
+  sh:property [ sh:path d:argument3 ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ] ;
+  sh:property [ sh:path d:argument4 ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ] .
+
+d:OutputShape a sh:NodeShape ;
+  sh:targetClass d:Assessment ;
+  sh:property [ sh:path d:decision ; sh:minCount 1 ; sh:maxCount 1 ;
+                sh:datatype xsd:integer ; sh:minInclusive 0 ; sh:maxInclusive 2 ] .
+
+d:DeclarationShape a sh:NodeShape ;
+  sh:targetClass d:Declaration ;
+  sh:property [ sh:path d:consignee ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path d:grossKg ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ] ;
+  sh:property [ sh:path d:inventoryCommitment ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:pattern "^[0-9a-f]{64}$" ] ;
+  sh:property [ sh:path d:inventoryRelease ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] .

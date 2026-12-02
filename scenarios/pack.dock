@@ -1,0 +1,2 @@
+act --port rotterdam --as crew-rotterdam-1 finish-lift $1 $2
+act --port rotterdam --as rotterdam stow $2

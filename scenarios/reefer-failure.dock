@@ -1,0 +1,9 @@
+include out-lettuce
+include out-parts
+act --port rotterdam --as rotterdam sail north-star
+act --port rotterdam --as rotterdam power-off box-r
+act --port rotterdam --as rotterdam advance rotterdam 60
+act --port rotterdam --as rotterdam power-on box-r
+act --port felixstowe --as felixstowe arrive north-star
+include import lot-01 market
+include import lot-02 repair-yard

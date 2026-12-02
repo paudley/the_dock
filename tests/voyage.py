@@ -1,0 +1,274 @@
+"""Exercise the installed dock binary and its two actual port processes."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Exercise:
+    def __init__(self, binary, root):
+        self.binary = binary
+        self.root = root
+        self.run = "voyage"
+        for directory in ("guests", "templates", "scenarios"):
+            shutil.copytree(ROOT / directory, root / directory)
+
+    def dock(self, *args, succeeds=True):
+        result = subprocess.run(
+            [self.binary, "--run", self.run, *args], cwd=self.root,
+            capture_output=True, text=True, timeout=180,
+        )
+        if (result.returncode == 0) != succeeds:
+            raise AssertionError(f"{args}: {result.stdout}\n{result.stderr}")
+        return result.stdout if succeeds else result.stderr
+
+    def state(self, asset):
+        return json.loads(self.dock("explain", asset))
+
+    def recreate(self):
+        self.dock("recreate", "north-sea")
+        self.dock("start")
+
+    def finish(self):
+        self.dock("stop")
+        self.dock("wipe")
+
+    def port_url(self, port):
+        return (self.root / "runs" / self.run / "locations" / port / "address").read_text()
+
+    def check_views(self):
+        url = self.port_url("felixstowe")
+        with urlopen(url + "/state") as response:
+            public = json.load(response)
+        assert public["viewer"] == "public"
+        assert any(m["action"] == "arrive" and m["subject"] == "north-star" for m in public["movements"])
+        assert all("decisions" not in row for row in public["assets"])
+        token = self.dock("token", "customs-felixstowe").strip()
+        with urlopen(Request(url + "/session", data=token.encode(), method="POST")) as response:
+            cookie = response.headers["Set-Cookie"].split(";")[0]
+        with urlopen(Request(url + "/events", headers={"Cookie": cookie})) as response:
+            assert response.headers["Content-Type"] == "text/event-stream"
+            data = next(line[6:] for line in response if line.startswith(b"data: "))
+            privileged = json.loads(data)
+        crate = next(a for a in privileged["assets"] if a["id"] == "lot-01")
+        assert any(r["action"] == "release-import" for r in crate["decisions"])
+        with urlopen(url + "/") as response:
+            assert b"Port observer" in response.read()
+
+    def origin(self, actor, *args, succeeds=True):
+        return self.dock("act", "--port", "rotterdam", "--as", actor, *args, succeeds=succeeds)
+
+    def check_mixed(self):
+        self.dock("scenario", "mixed-clearance")
+        for crate in ("lot-03", "lot-04"):
+            history = self.state(crate)
+            hold = next(r for r in history["receipts"] if r["outcome"] == "customs-hold")
+            request = next(r["request"] for r in history["receipts"] if r["outcome"] == "declare")
+            commitment = request["command"]["declaration"]["inventory_commitment"]
+            assert len(bytes.fromhex(commitment)) == 32
+            assert hold["evidence"]["inventory-commitment"] == commitment
+            assert hold["evidence"]["signed-declaration"] == request["command"]["id"]
+            assert hold["request"]["command"]["actor"] == "customs-rotterdam"
+            assert history["state"]["custodian"] == "rotterdam"
+        art = self.state("lot-04")
+        loan = next(r for r in art["receipts"] if r["outcome"] == "accept-loan")
+        assert loan["request"]["command"]["actor"] == "borrowing-museum"
+        assert loan["request"]["command"]["inventory_reference"] == art["state"]["inventory-commitment"]
+        assert loan["evidence"]["authorization"] == "loan-to-borrower"
+        assert self.state("north-star")["state"]["containers"] == "box-r box-d"
+
+        assert "refused secure-staging" in self.origin("rotterdam", "reserve", "lot-04", succeeds=False)
+        self.origin("rotterdam", "--id", "return-offer", "offer-custody", "lot-03", "sender-lot-03")
+        assert "outstanding custody offer" in self.origin("sender-lot-03", "take-custody", "lot-03", "old-offer", succeeds=False)
+        assert "no authority" in self.origin("observer", "take-custody", "lot-03", "return-offer", succeeds=False)
+        self.origin("sender-lot-03", "take-custody", "lot-03", "return-offer")
+        self.dock("expect", "lot-03", "stage", "returned")
+        self.dock("expect", "lot-03", "customs", "held")
+        self.origin("rotterdam", "reserve", "lot-04")
+        self.origin("crew-rotterdam-1", "start-lift", "lot-04", "crane-rotterdam-1", "crew-rotterdam-1")
+        assert "only be selected for export packing" in self.origin("crew-rotterdam-1", "finish-lift", "lot-04", "box-a", succeeds=False)
+        self.dock("expect", "lot-04", "stage", "lifting")
+        self.origin("crew-rotterdam-1", "finish-lift", "lot-04")
+        self.dock("expect", "lot-04", "stage", "secure-stored")
+        self.dock("expect", "lot-04", "customs", "held")
+
+    def check_audiences(self):
+        self.dock("scenario", "insider-disclosure")
+        self.origin("outsider", "request-inventory", "lot-03")
+        self.dock("expect", "outsider", "last-inventory-request", "inventory-access-denied")
+        owner = json.loads(self.dock("source-inventory", "lot-03", "--as", "sender-lot-03"))
+        assert owner == json.loads(self.dock("source-inventory", "lot-03", "--as", "observer"))
+        assert owner["total_value_minor"] == 46000000
+        self.dock("source-inventory", "lot-04", "--as", "observer", succeeds=False)
+        self.dock("source-inventory", "lot-03", "--as", "outsider", succeeds=False)
+        self.dock("source-inventory", "lot-03", "--as", "merchant", succeeds=False)
+        self.origin("observer", "offer-custody", "lot-03", "outsider", succeeds=False)
+        self.origin("observer", "clear-export", "lot-03", succeeds=False)
+        self.origin("merchant", "disclose-source", "lot-03", "outsider", succeeds=False)
+        url = self.port_url("rotterdam")
+        with urlopen(url + "/state") as response:
+            public = json.load(response)
+        assert all("handling" not in a and "decisions" not in a for a in public["assets"])
+        token = self.dock("token", "customs-rotterdam").strip()
+        with urlopen(Request(url + "/session", data=token.encode())) as response:
+            cookie = response.headers["Set-Cookie"].split(";")[0]
+        with urlopen(Request(url + "/events", headers={"Cookie": cookie})) as response:
+            private = json.loads(next(line[6:] for line in response if line.startswith(b"data: ")))
+        crate = next(a for a in private["assets"] if a["id"] == "lot-03")
+        assert crate["handling"]["customs"] == "held"
+
+        run = self.root / "runs" / self.run
+        views = [json.dumps(data).encode() for data in (public, private, self.state("lot-03"))]
+        public_files = [run / "index.json", *(run / "locations").rglob("*")]
+        output = views + [f.read_bytes() for f in public_files if f.is_file()]
+        for item in owner["items"]:
+            for field in ("description", "reference", "unit_value_minor"):
+                assert all(str(item[field]).encode() not in b for b in output)
+        assert all(b'unit_value_minor' not in b and b'"quantity"' not in b for b in output)
+
+        original = run / "workstations/sender-lot-03/originals/lot-03.json"
+        changed = json.loads(original.read_text())
+        changed["contents"]["items"][0]["quantity"] += 1
+        original.write_text(json.dumps(changed))
+        assert "differs from signed declaration" in self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
+        self.origin("sender-lot-03", "declare", "lot-03", "merchant")
+        self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
+
+    def run_all(self):
+        self.dock("compile")
+        self.recreate()
+        denied = self.dock("act", "--port", "rotterdam", "--as", "sender-lot-02",
+                           "declare", "lot-01", "market", succeeds=False)
+        assert "no authority" in denied
+        overlap = self.dock("act", "--port", "rotterdam", "--as", "rotterdam",
+                            "assess-load", "lot-01", "box-r", "3", "8")
+        assert "mismatch" in overlap
+        self.dock("scenario", "reefer-failure")
+        lettuce, parts = self.state("lot-01"), self.state("lot-02")
+        assert lettuce["state"]["condition"] == "spoiled"
+        assert parts["state"]["delivery"] == "on-time" and "condition" not in parts["state"]
+        departure = next(r for r in self.state("north-star")["receipts"]
+                         if r["request"]["command"]["op"] == "sail")
+        assert all(asset in departure["evidence"] for asset in ("lot-01", "lot-02", "box-r", "box-d"))
+        prior = json.loads(self.dock("explain", "lot-01", "--decision", "clear-export"))
+        assert prior["state"]["stage"] == "export-cleared" and "condition" not in prior["state"]
+        assert prior["receipts"][0]["writer"] == "rotterdam"
+        self.check_views()
+        self.dock("stop")
+        self.dock("start")
+        self.check_views()
+        last = parts["receipts"][-1]["request"]["command"]
+        self.dock("act", "--port", last["port"], "--as", last["actor"], "--id", last["id"],
+                  last["op"], last["target"], *last["args"])
+        assert self.state("lot-02")["head"] == parts["head"]
+        conflict = self.dock("act", "--port", last["port"], "--as", last["actor"], "--id",
+                             last["id"], "deliver", "lot-01", succeeds=False)
+        assert "different signed inputs" in conflict
+        file = self.root / "runs" / self.run / "locations/felixstowe/dock/released/lot-02.gts"
+        damaged = self.root / "damaged.gts"
+        damaged.write_bytes(file.read_bytes()[:-1])
+        self.dock("verify", str(damaged), succeeds=False)
+        self.dock("verify", str(file))
+        self.finish()
+
+        self.run = "delay"
+        self.recreate()
+        self.dock("scenario", "missed-repair")
+        assert self.state("lot-02")["state"]["delivery"] == "late"
+        self.finish()
+
+        self.run = "inspect"
+        self.recreate()
+        blocked = self.dock("scenario", "jewellery", succeeds=False)
+        assert "missing GTS v2 P8" in blocked
+        self.dock("expect", "lot-03", "stage", "received")
+        self.dock("scenario", "secure-handling")
+        art = self.state("lot-04")
+        assert art["state"]["condition"] == "damaged" and art["state"]["stage"] == "secure-stored"
+        assert next(r for r in art["receipts"] if r["outcome"] == "drop-on-side")["changes"]["condition"] == "inspection-required"
+        self.dock("scenario", "discrepancy")
+        held = self.state("lot-02")
+        assert held["state"]["customs"] == "held" and held["state"]["stage"] == "unloaded"
+        assert held["receipts"][-1]["evidence"]["observed-kg"] == "2400"
+        assert "import release required" in self.dock("act", "--port", "felixstowe",
+                    "--as", "repair-yard", "deliver", "lot-02", succeeds=False)
+        self.finish()
+
+        self.run = "mixed"
+        self.recreate()
+        self.check_mixed()
+        self.finish()
+
+        self.run = "audiences"
+        self.recreate()
+        self.check_audiences()
+        self.finish()
+
+        self.run = "handling-choice"
+        self.recreate()
+        self.dock("scenario", "outsider")
+        self.origin("sender-lot-04", "declare", "lot-04", "borrowing-museum")
+        self.origin("borrowing-museum", "--id", "wrong-lender", "authorize-loan", "lot-04", succeeds=False)
+        self.origin("sender-lot-04", "--id", "from-lender", "authorize-loan", "lot-04")
+        self.origin("merchant", "accept-loan", "lot-04", "from-lender", succeeds=False)
+        self.origin("borrowing-museum", "accept-loan", "lot-04", "stale-authorization", succeeds=False)
+        self.dock("expect", "lot-04", "loan", "offered")
+
+        self.origin("sender-lot-02", "declare", "lot-02", "repair-yard")
+        self.origin("sender-lot-02", "dispatch", "lot-02")
+        self.dock("wait", "lot-02", "received")
+        self.origin("customs-rotterdam", "clear-export", "lot-02")
+        self.origin("rotterdam", "reserve", "lot-02")
+        self.origin("crew-rotterdam-1", "start-lift", "lot-02", "crane-rotterdam-1", "crew-rotterdam-1")
+        self.origin("crew-rotterdam-1", "finish-lift", "lot-02", "box-r")
+        self.dock("expect", "lot-02", "container", "box-r")
+        self.origin("sender-lot-01", "declare", "lot-01", "market")
+        self.origin("sender-lot-01", "dispatch", "lot-01")
+        self.dock("wait", "lot-01", "received")
+        self.origin("customs-rotterdam", "clear-export", "lot-01")
+        self.origin("rotterdam", "reserve", "lot-01")
+        self.origin("crew-rotterdam-2", "start-lift", "lot-01", "crane-rotterdam-2", "crew-rotterdam-2")
+        self.origin("crew-rotterdam-2", "finish-lift", "lot-01", "box-s", succeeds=False)
+        self.dock("expect", "crane-rotterdam-2", "busy", "lot-01")
+        self.origin("crew-rotterdam-2", "finish-lift", "lot-01", "box-r")
+        self.origin("rotterdam", "stow", "box-r", "crane-felixstowe-1", succeeds=False)
+        self.origin("rotterdam", "stow", "box-r", "crane-rotterdam-2")
+        self.dock("scenario", "crossing")
+        self.dock("expect", "lot-01", "stage", "arrived")
+        self.dock("expect", "box-r", "members", "lot-02 lot-01")
+        self.finish()
+
+        # Rebuild just the changed release identity, then repeat the same inputs.
+        template = self.root / "templates/north-sea.json"
+        assets = json.loads(template.read_text())
+        next(a for a in assets if a["id"] == "lot-01")["facts"]["exposure_min"] = 80
+        template.write_text(json.dumps(assets))
+        self.dock("compile")
+        self.run = "change-contract"
+        self.recreate()
+        self.dock("scenario", "reefer-failure")
+        revised = self.state("lot-01")
+        assert revised["release"] != lettuce["release"]
+        assert revised["state"]["exposure"] == "60" and revised["state"].get("condition") != "spoiled"
+        assert self.state("lot-02")["release"] == parts["release"]
+        self.finish()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=lambda v: Path(v).resolve())
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as temp:
+        exercise = Exercise(args.binary, Path(temp))
+        try:
+            exercise.run_all()
+        finally:
+            marker = exercise.root / "runs" / exercise.run / ".dock-run"
+            if marker.exists():
+                exercise.dock("stop")
+    print("Verified mixed sailing, custody, museum loan, scoped disclosure, customs holds, live views, handling choices, incidents, retries and contract changes.")

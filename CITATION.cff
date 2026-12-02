@@ -1,0 +1,38 @@
+cff-version: 1.2.0
+message: "If you use The Dock in a talk, course, publication or standards contribution, please cite the software and identify the revision you used."
+title: "The Dock"
+type: software
+authors:
+  - family-names: Audley
+    given-names: Patrick
+    orcid: "https://orcid.org/0000-0003-4382-7625"
+    website: "https://patrickaudley.com/"
+abstract: >-
+  A runnable teaching example of executable holons. Two simulated ports
+  coordinate cargo handling and customs decisions using signed GTS histories,
+  SHACL contracts and WebAssembly guests. Scenario scripts and live dashboards
+  let readers compare the actors, evidence and policies behind a decision.
+version: "0.1.0"
+repository-code: "https://github.com/paudley/the_dock"
+license:
+  - MIT
+  - Apache-2.0
+  - MulanPSL-2.0
+keywords:
+  - holons
+  - graph transport
+  - WebAssembly
+  - RDF
+  - SHACL
+  - simulation
+  - education
+references:
+  - type: blog
+    title: "Lemmas, Lambdas and Lattices for Executable Holons"
+    authors:
+      - family-names: Audley
+        given-names: Patrick
+      - family-names: Cagle
+        given-names: Kurt
+    year: 2026
+    url: "https://patrickaudley.com/posts/executable-holons.html"

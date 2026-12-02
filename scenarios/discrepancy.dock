@@ -1,0 +1,14 @@
+# A signed declaration understates the mass of the parts by 300 kg.
+act --port rotterdam --as sender-lot-02 declare lot-02 repair-yard 2100
+act --port rotterdam --as sender-lot-02 dispatch lot-02
+wait lot-02 received
+act --port rotterdam --as customs-rotterdam clear-export lot-02
+act --port rotterdam --as rotterdam reserve lot-02
+act --port rotterdam --as crew-rotterdam-1 start-lift lot-02 crane-rotterdam-1 crew-rotterdam-1
+include pack lot-02 box-d
+include crossing
+act --port felixstowe --as felixstowe reserve lot-02
+act --port felixstowe --as crew-felixstowe-1 start-lift lot-02 crane-felixstowe-1 crew-felixstowe-1
+act --port felixstowe --as crew-felixstowe-1 finish-lift lot-02
+act --port felixstowe --as customs-felixstowe weigh lot-02 2400
+act --port felixstowe --as customs-felixstowe release-import lot-02

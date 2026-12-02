@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Dock · Port observer</title>
+<style>
+:root{color-scheme:light;font-family:"IBM Plex Mono",ui-monospace,monospace;color:#173436;background:#eaf0e9}*{box-sizing:border-box}
+body{margin:0}header{background:#10383b;color:#eff7ee;padding:2rem max(5vw,1rem) 2.3rem;border-bottom:5px solid #edbb65}
+header p{color:#b9d5c6;margin:.3rem 0}h1,h2,summary{font-family:"Barlow",system-ui,sans-serif}h1{font-size:clamp(2.4rem,7vw,4.8rem);margin:.25rem 0}
+main{max-width:85rem;margin:auto;padding:1.5rem max(4vw,1rem)}.bar,form{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.bar{justify-content:space-between;margin-bottom:1rem}input,button{font:inherit;border:1px solid #70938d;background:#fff;padding:.45rem}button{background:#174b4e;color:white;cursor:pointer}
+section{background:#f8faf5;border:1px solid #a6bdb2;margin:.7rem 0;padding:.75rem 1rem}summary{font-weight:650;cursor:pointer}
+.data{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.7rem}article{border-top:3px solid #578b83;padding:.65rem;background:white;min-width:0}
+article strong{display:block;margin-bottom:.3rem}code{overflow-wrap:anywhere}small{display:block;color:#436760}li{margin:.5rem 0}details{margin:.4rem 0}.warn{color:#8a3f1b}#status{min-height:1.3em}
+</style></head><body><header><p>The Dock / Port observer</p><h1 id="port">Port operations</h1><p id="voyage" aria-live="polite">Connecting…</p></header><main>
+<div class="bar"><strong id="who">Public view</strong><form id="login"><label>Viewing token <input id="token" type="password" autocomplete="off"></label><button>Sign in</button></form></div>
+<p id="status" role="status"></p><div id="board"></div></main>
+<script>
+const $=id=>document.getElementById(id);
+const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
+let stream,last='',expanded=new Set();
+function display(s){
+ document.title=s.port+' · The Dock';$('port').textContent=s.port[0].toUpperCase()+s.port.slice(1);
+ $('voyage').textContent='North Sea voyage · '+s.voyage+' · minute '+s.minute;$('who').textContent=s.viewer+' view';
+ const board=$('board');board.replaceChildren();
+ for(const group of [['Cargo and vessel',['crate','container','ship']],['Quayside',['dock','crane','crew']]]){
+  const section=el('section');section.append(el('h2',group[0]));const grid=el('div');grid.className='data';section.append(grid);
+  for(const a of s.assets.filter(a=>group[1].includes(a.role))){
+   const box=el('article');box.append(el('strong',a.id),el('small',a.role+' / '+a.zone),el('p',a.stage||'Ready'));
+   if(a.condition){const n=el('p',a.condition);n.className='warn';box.append(n)}
+   if(a.handling){for(const [label,value] of Object.entries(a.handling))box.append(el('small',label+' · '+value))}
+   const d=el('details');d.open=expanded.has(a.id);d.ontoggle=()=>d.open?expanded.add(a.id):expanded.delete(a.id);
+   d.append(el('summary','Signed state'),el('code',a.head));
+   if(a.facts){const facts=el('p',Object.entries(a.facts).map(([k,v])=>k+' '+v).join(' · '));d.append(facts)}
+   if(a.decisions){const log=el('ol');for(const r of a.decisions){const li=el('li',r.minute+' min · '+r.action+' · '+r.actor);
+    li.append(el('small',r.policy),el('small',Object.entries(r.evidence).map(([k,v])=>k+' '+v).join(' / ')));log.append(li)}d.append(log)}
+   box.append(d);grid.append(box);
+  }board.append(section);
+ }
+ if(s.movements.length){
+  const section=el('section'),log=el('ol');section.append(el('h2','Recent movements'),log);
+  for(const move of s.movements)log.append(el('li',move.minute+' min · '+move.action+' · '+move.subject));
+  board.append(section);
+ }
+}
+function connect(){stream?.close();stream=new EventSource('/events');stream.onmessage=e=>{$('status').textContent='Live';if(e.data!==last){last=e.data;display(JSON.parse(e.data))}};
+ stream.onerror=()=>{$('status').textContent='Waiting for next port update…'};}
+$('login').onsubmit=async e=>{e.preventDefault();const r=await fetch('/session',{method:'POST',body:$('token').value});$('token').value='';$('status').textContent=await r.text();if(r.ok){last='';connect()}};
+connect();
+</script></body></html>

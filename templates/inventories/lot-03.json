@@ -1,0 +1,7 @@
+{
+  "currency": "EUR",
+  "items": [
+    { "reference": "jr-17", "description": "Diamond solitaire in a platinum setting", "quantity": 12, "unit_value_minor": 2850000 },
+    { "reference": "jr-21", "description": "Platinum band with inset diamonds", "quantity": 8, "unit_value_minor": 1475000 }
+  ]
+}
