@@ -1,0 +1,8 @@
+include secure-tender lot-04 sender-lot-04 borrowing-museum hand-art-to-dock
+include museum-loan
+act --port rotterdam --as rotterdam reserve lot-04
+act --port rotterdam --as crew-rotterdam-1 start-lift lot-04 crane-rotterdam-1 crew-rotterdam-1
+act --port rotterdam --as crane-rotterdam-1 drop-on-side lot-04
+act --port rotterdam --as crew-rotterdam-1 finish-lift lot-04
+act --port rotterdam --as sender-lot-04 inspect lot-04 damaged
+expect lot-04 condition damaged

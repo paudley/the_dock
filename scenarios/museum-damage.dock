@@ -1,0 +1,8 @@
+include secure-tender lot-04 sender-lot-04 borrowing-museum hand-art-to-dock
+include museum-loan
+include export-lift lot-04
+act --port rotterdam --as crane-rotterdam-1 drop-on-side lot-04
+include pack lot-04 box-a
+include crossing
+act --port felixstowe --as borrowing-museum inspect lot-04 damaged
+include secure-import lot-04 borrowing-museum hand-art-to-port hand-art-to-museum

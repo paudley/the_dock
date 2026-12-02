@@ -1,0 +1,3 @@
+act --port rotterdam --as sender-lot-04 --id loan-to-borrower authorize-loan lot-04
+act --port rotterdam --as borrowing-museum accept-loan lot-04 loan-to-borrower
+expect lot-04 loan accepted

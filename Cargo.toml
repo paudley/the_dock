@@ -1,0 +1,35 @@
+[package]
+name = "the-dock"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "A two-port executable holon simulator with signed cargo histories and WebAssembly handling rules"
+authors = ["Patrick Audley"]
+repository = "https://github.com/paudley/the_dock"
+readme = "README.md"
+license = "MIT OR Apache-2.0 OR MulanPSL-2.0"
+publish = false
+
+[[bin]]
+name = "dock"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+blake3 = "1"
+clap = { version = "4", features = ["derive"] }
+fs2 = "0.4"
+getrandom = "0.3"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tiny_http = "0.12"
+wasmtime = { version = "38", default-features = false, features = ["winch", "runtime", "std"] }
+wat = "1"
+purrdf-gts = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "6db1bc42f54838ae1fc4917fa906db744b82c96e" }
+purrdf-ed25519 = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "6db1bc42f54838ae1fc4917fa906db744b82c96e" }
+purrdf-shapes = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "6db1bc42f54838ae1fc4917fa906db744b82c96e" }
+
+[profile.dev]
+debug = 0

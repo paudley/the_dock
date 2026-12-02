@@ -1,0 +1,25 @@
+(module
+  (func (export "assess-load")
+    (param $required_min i64) (param $required_max i64)
+    (param $offered_min i64) (param $offered_max i64) (result i32)
+    (if (result i32) (i64.gt_s (local.get $required_min) (local.get $required_max))
+      (then (i32.const 2))
+      (else (i32.or (i64.lt_s (local.get $offered_min) (local.get $required_min))
+                    (i64.gt_s (local.get $offered_max) (local.get $required_max))))))
+
+  (func (export "exposure")
+    (param $measured_minutes i64) (param $permitted_minutes i64)
+    (param i64 i64) (result i32)
+    (i64.gt_s (local.get $measured_minutes) (local.get $permitted_minutes)))
+
+  (func (export "impact")
+    (param $on_side i64) (param $requires_upright i64)
+    (param i64 i64) (result i32)
+    (i32.and (i64.eq (local.get $on_side) (i64.const 1))
+             (i64.eq (local.get $requires_upright) (i64.const 1))))
+
+  (func (export "deadline")
+    (param $arrival_minute i64) (param $due_minute i64)
+    (param i64 i64) (result i32)
+    (i64.gt_s (local.get $arrival_minute) (local.get $due_minute)))
+)

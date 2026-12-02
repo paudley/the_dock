@@ -1,0 +1,4 @@
+act --port rotterdam --as customs-rotterdam clear-export $1
+expect $1 stage export-cleared
+act --port rotterdam --as rotterdam reserve $1
+act --port rotterdam --as crew-rotterdam-1 start-lift $1 crane-rotterdam-1 crew-rotterdam-1

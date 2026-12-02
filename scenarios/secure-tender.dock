@@ -1,0 +1,5 @@
+include tender $1 $2 $3
+act --port rotterdam --as $2 --id $4 offer-custody $1 rotterdam
+expect $1 custodian $2
+act --port rotterdam --as rotterdam take-custody $1 $4
+expect $1 custodian rotterdam

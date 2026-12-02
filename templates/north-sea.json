@@ -1,0 +1,300 @@
+[
+  {
+    "id": "rotterdam",
+    "role": "dock",
+    "home": "rotterdam",
+    "facts": {
+      "bays": 2,
+      "cranes": 2,
+      "powered": 2,
+      "secure": 1
+    },
+    "labels": {
+      "policy": "rotterdam-terminal-v1"
+    }
+  },
+  {
+    "id": "customs-rotterdam",
+    "role": "customs",
+    "home": "rotterdam",
+    "facts": {},
+    "labels": {
+      "policy": "rotterdam-export-v1"
+    }
+  },
+  {
+    "id": "crane-rotterdam-1",
+    "role": "crane",
+    "home": "rotterdam",
+    "facts": {
+      "lift_kg": 25000
+    },
+    "labels": {}
+  },
+  {
+    "id": "crew-rotterdam-1",
+    "role": "crew",
+    "home": "rotterdam",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "crane-rotterdam-2",
+    "role": "crane",
+    "home": "rotterdam",
+    "facts": {
+      "lift_kg": 25000
+    },
+    "labels": {}
+  },
+  {
+    "id": "crew-rotterdam-2",
+    "role": "crew",
+    "home": "rotterdam",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "felixstowe",
+    "role": "dock",
+    "home": "felixstowe",
+    "facts": {
+      "bays": 1,
+      "cranes": 1,
+      "powered": 1,
+      "secure": 1
+    },
+    "labels": {
+      "policy": "felixstowe-terminal-v1"
+    }
+  },
+  {
+    "id": "customs-felixstowe",
+    "role": "customs",
+    "home": "felixstowe",
+    "facts": {},
+    "labels": {
+      "policy": "felixstowe-import-v1"
+    }
+  },
+  {
+    "id": "crane-felixstowe-1",
+    "role": "crane",
+    "home": "felixstowe",
+    "facts": {
+      "lift_kg": 20000
+    },
+    "labels": {}
+  },
+  {
+    "id": "crew-felixstowe-1",
+    "role": "crew",
+    "home": "felixstowe",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "north-star",
+    "role": "ship",
+    "home": "rotterdam",
+    "facts": {
+      "slots": 4
+    },
+    "labels": {}
+  },
+  {
+    "id": "box-r",
+    "role": "container",
+    "home": "rotterdam",
+    "facts": {
+      "gross_kg": 19000,
+      "tare_kg": 2200,
+      "feet": 20,
+      "low_c": 1,
+      "high_c": 4
+    },
+    "labels": {
+      "type": "reefer"
+    }
+  },
+  {
+    "id": "box-d",
+    "role": "container",
+    "home": "rotterdam",
+    "facts": {
+      "gross_kg": 19000,
+      "tare_kg": 2200,
+      "feet": 20,
+      "low_c": 0,
+      "high_c": 30
+    },
+    "labels": {
+      "type": "dry"
+    }
+  },
+  {
+    "id": "box-s",
+    "role": "container",
+    "home": "rotterdam",
+    "facts": {
+      "gross_kg": 19000,
+      "tare_kg": 2200,
+      "feet": 20,
+      "low_c": 0,
+      "high_c": 30,
+      "secure": 1
+    },
+    "labels": {
+      "type": "secure"
+    }
+  },
+  {
+    "id": "box-a",
+    "role": "container",
+    "home": "rotterdam",
+    "facts": {
+      "gross_kg": 19000,
+      "tare_kg": 2200,
+      "feet": 20,
+      "low_c": 0,
+      "high_c": 30,
+      "secure": 1,
+      "upright": 1
+    },
+    "labels": {
+      "type": "upright"
+    }
+  },
+  {
+    "id": "lot-01",
+    "role": "crate",
+    "home": "rotterdam",
+    "facts": {
+      "kg": 600,
+      "low_c": 0,
+      "high_c": 5,
+      "exposure_min": 45
+    },
+    "labels": {
+      "shipper": "sender-lot-01",
+      "consignee": "market",
+      "container": "box-r",
+      "commodity": "perishable-lettuce"
+    }
+  },
+  {
+    "id": "sender-lot-01",
+    "role": "shipper",
+    "home": "rotterdam",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "market",
+    "role": "consignee",
+    "home": "felixstowe",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "lot-02",
+    "role": "crate",
+    "home": "rotterdam",
+    "facts": {
+      "kg": 2400,
+      "deadline_min": 240
+    },
+    "labels": {
+      "shipper": "sender-lot-02",
+      "consignee": "repair-yard",
+      "container": "box-d",
+      "commodity": "precision-repair-parts"
+    }
+  },
+  {
+    "id": "sender-lot-02",
+    "role": "shipper",
+    "home": "rotterdam",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "repair-yard",
+    "role": "consignee",
+    "home": "felixstowe",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "lot-03",
+    "role": "crate",
+    "home": "rotterdam",
+    "facts": {
+      "kg": 90,
+      "restricted": 1
+    },
+    "labels": {
+      "shipper": "sender-lot-03",
+      "consignee": "merchant",
+      "container": "box-s"
+    }
+  },
+  {
+    "id": "sender-lot-03",
+    "role": "shipper",
+    "home": "rotterdam",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "merchant",
+    "role": "consignee",
+    "home": "felixstowe",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "lot-04",
+    "role": "crate",
+    "home": "rotterdam",
+    "facts": {
+      "kg": 350,
+      "restricted": 1,
+      "upright": 1,
+      "loan": 1
+    },
+    "labels": {
+      "shipper": "sender-lot-04",
+      "consignee": "borrowing-museum",
+      "container": "box-a"
+    }
+  },
+  {
+    "id": "sender-lot-04",
+    "role": "shipper",
+    "home": "rotterdam",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "borrowing-museum",
+    "role": "consignee",
+    "home": "felixstowe",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "observer",
+    "role": "observer",
+    "home": "rotterdam",
+    "facts": {},
+    "labels": {}
+  },
+  {
+    "id": "outsider",
+    "role": "observer",
+    "home": "felixstowe",
+    "facts": {},
+    "labels": {}
+  }
+]

@@ -1,0 +1,3 @@
+act --port rotterdam --as rotterdam sail north-star
+act --port rotterdam --as rotterdam advance rotterdam 180
+act --port felixstowe --as felixstowe arrive north-star

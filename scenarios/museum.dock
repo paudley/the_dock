@@ -1,0 +1,3 @@
+include out-museum
+include crossing
+include secure-import lot-04 borrowing-museum hand-art-to-port hand-art-to-museum

@@ -1,0 +1,3 @@
+include secure-tender lot-03 sender-lot-03 merchant hand-jewellery-to-dock
+include export-lift lot-03
+include pack lot-03 box-s
