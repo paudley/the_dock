@@ -18,9 +18,9 @@ class Exercise:
         for directory in ("guests", "templates", "scenarios"):
             shutil.copytree(ROOT / directory, root / directory)
 
-    def dock(self, *args, succeeds=True):
+    def dock(self, *args, succeeds=True, cwd=None):
         result = subprocess.run(
-            [self.binary, "--run", self.run, *args], cwd=self.root,
+            [self.binary, "--run", self.run, *args], cwd=cwd or self.root,
             capture_output=True, text=True, timeout=180,
         )
         if (result.returncode == 0) != succeeds:
@@ -139,6 +139,47 @@ class Exercise:
         self.origin("sender-lot-03", "declare", "lot-03", "merchant")
         self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
 
+    def check_inspector(self, package, trust, parts):
+        # Only these two portable inputs are available in this directory.
+        with tempfile.TemporaryDirectory() as temp:
+            away = Path(temp)
+            crate = away / "copy.gts"
+            keys = away / "trust.json"
+            crate.write_bytes(package)
+            keys.write_bytes(trust)
+            inspect = ("inspect", crate.name)
+            summary = self.dock(*inspect, cwd=away)
+            assert "signatures: unverified" in summary and "delivery = on-time" in summary
+            report = json.loads(self.dock(*inspect, "--frames", "--json", "--trust", keys.name, cwd=away))
+            assert report["signatures"] == "verified"
+            assert report["release"]["asset"]["id"] == "lot-02"
+            assert report["head"] == parts["head"] and report["state"] == parts["state"]
+            release, *history = report["segments"]
+            assert release["receipt"] is None and release["head"] == parts["release"]
+            assert [f["media_type"] for f in release["frames"] if f["kind"] == "Blob"] == [
+                "application/vnd.dock.release+json", "application/wasm", "text/turtle"]
+            assert [s["receipt"] for s in history] == parts["receipts"]
+            previous = release["head"]
+            for segment in history:
+                assert segment["receipt"]["previous"] == previous
+                previous = segment["head"]
+                assert [f["media_type"] for f in segment["frames"] if f["kind"] == "Blob"] == [
+                    "application/vnd.dock.receipt+json"]
+            last_frame = history[-1]["frames"][-1]
+            assert last_frame["kind"] == "Commit" and last_frame["offset"] + last_frame["length"] == len(package)
+            assert set(away.iterdir()) == {crate, keys} and crate.read_bytes() == package and keys.read_bytes() == trust
+
+            wrong_trust = json.loads(trust)
+            del wrong_trust["sender-lot-02"]  # Port commits still verify.
+            keys.write_text(json.dumps(wrong_trust))
+            assert "actor request signature" in self.dock(*inspect, "--trust", keys.name, cwd=away, succeeds=False)
+            wrong_trust = json.loads(trust)
+            wrong_trust["rotterdam"], wrong_trust["felixstowe"] = wrong_trust["felixstowe"], wrong_trust["rotterdam"]
+            keys.write_text(json.dumps(wrong_trust))
+            assert "wrong writer" in self.dock(*inspect, "--trust", keys.name, cwd=away, succeeds=False)
+            crate.write_bytes(package[:-1])
+            self.dock(*inspect, cwd=away, succeeds=False)
+
     def run_all(self):
         self.dock("compile")
         self.recreate()
@@ -174,7 +215,10 @@ class Exercise:
         damaged.write_bytes(file.read_bytes()[:-1])
         self.dock("verify", str(damaged), succeeds=False)
         self.dock("verify", str(file))
+        package = file.read_bytes()
+        trust = (self.root / "runs" / self.run / "trust.json").read_bytes()
         self.finish()
+        self.check_inspector(package, trust, parts)
 
         self.run = "delay"
         self.recreate()

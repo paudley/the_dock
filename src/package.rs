@@ -5,6 +5,9 @@ use purrdf_gts::{cose::SigningKeyRef, v2::*};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
 
+pub mod inspect;
+
+const PACKAGE_LIMIT: usize = 16 * 1024 * 1024;
 pub type Trust = BTreeMap<String, [u8; 32]>;
 const MANIFEST: &str = "application/vnd.dock.release+json";
 const RECEIPT: &str = "application/vnd.dock.receipt+json";
@@ -139,12 +142,35 @@ pub fn append(receipt: &Receipt, key: &SigningKey) -> Result<Vec<u8>> {
     )
 }
 pub fn read(bytes: &[u8], trust: &Trust) -> Result<Holon> {
+    let (holon, _) = decode(bytes, Some(trust))?;
+    Ok(holon)
+}
+
+// Only the developer inspector can project claims without supplying trust.
+fn decode<'a>(bytes: &'a [u8], trust: Option<&Trust>) -> Result<(Holon, RdfGraph<'a>)> {
     ensure!(
-        bytes.len() <= 16 * 1024 * 1024,
+        bytes.len() <= PACKAGE_LIMIT,
         "package exceeds 16 MiB teaching profile"
     );
+    let mut limits = ReadLimits::default();
+    let budget = PACKAGE_LIMIT as u64;
+    limits.second_generation = ReadCapacity {
+        payload: PayloadCapacity {
+            stored_bytes_per_frame: budget,
+            decoded_bytes_per_frame: budget,
+            decoded_bytes_per_read: budget,
+        },
+        formed_bytes: budget,
+        rebuilt_bytes: budget,
+        items: ReadCapacity::default().items,
+    };
+    ensure!(
+        detect_generation_with_capacity(bytes, limits.detection)? == Some(Generation::Second),
+        "GTS generation 2 required"
+    );
     let held: Vec<_> = trust
-        .values()
+        .into_iter()
+        .flat_map(|keys| keys.values())
         .map(|pk| HeldKey {
             key_id: key_id(pk),
             algorithm: 1,
@@ -152,7 +178,7 @@ pub fn read(bytes: &[u8], trust: &Trust) -> Result<Holon> {
         })
         .collect();
     let inputs = SignatureInputs::new(held.iter().map(|k| k.key_id).collect(), held);
-    let ReadGraph::Second(g) = read_with_signature_inputs(bytes, ReadCapacity::default(), &inputs)?
+    let ReadGraph::Second(g) = read_with_limits_and_signature_inputs(bytes, limits, &inputs)?
     else {
         bail!("GTS generation 2 required")
     };
@@ -162,25 +188,102 @@ pub fn read(bytes: &[u8], trust: &Trust) -> Result<Holon> {
         g.unsupported_registries
     );
     ensure!(
-        g.end == FileEnd::AtAuthenticatedCommit
-            && g.left_out == 0
+        matches!(
+            g.end,
+            FileEnd::AtValidCommit | FileEnd::AtAuthenticatedCommit
+        ) && g.left_out == 0
             && g.invalid_commits.is_empty()
             && g.frame_failures.is_empty()
-            && g.segment_authentication
+            && g.segment_durability
                 .iter()
-                .all(|a| a.authenticity == Authenticity::Authenticated),
-        "incomplete or unauthenticated package"
+                .all(|d| d.committed_frames > 0 && d.uncommitted_tail.is_none()),
+        "incomplete or invalid package (GTS end: {:?})",
+        g.end
     );
-    let signers: Vec<_> = g
-        .signatures
-        .iter()
-        .filter(|s| !s.checks.is_empty())
-        .collect();
+    check_layout(&g)?;
+    let h = project(&g)?;
+    if let Some(keys) = trust {
+        authenticate(&g, &h, keys)?;
+    }
+    Ok((h, g))
+}
+
+// PurRDF returns verified inline blobs in file order. Check their segment
+// boundaries before assigning the publisher's release or a port's receipt.
+fn check_layout(g: &RdfGraph<'_>) -> Result<()> {
     let segs = &g.segment_authentication;
     ensure!(
-        !segs.is_empty() && signers.len() == segs.len() && g.blobs.len() == segs.len() + 2,
+        !segs.is_empty() && g.blobs.len() == segs.len() + 2,
         "unexpected package layout"
     );
+    let mut groups = g.frame_wire.chunk_by(|a, b| a.segment == b.segment);
+    let mut signed = g.signatures.iter().filter(|s| !s.checks.is_empty());
+    for (i, seg) in segs.iter().enumerate() {
+        let frames = groups.next().context("missing segment frames")?;
+        let (commit, data) = frames.split_last().context("empty segment")?;
+        let signature = signed.next().context("missing signed commit")?;
+        ensure!(
+            commit.segment == seg.segment
+                && commit.frame_type == Some(FrameType::Commit as u64)
+                && signature.offset == commit.offset
+                && signature.checks.len() == 1
+                && signature.checks[0].algorithm == 1
+                && !matches!(signature.checks[0].status, SignatureStatus::Invalid(_))
+                && data.iter().all(|f| matches!(
+                    f.frame_type.and_then(FrameType::from_code),
+                    Some(FrameType::Terms | FrameType::Quads | FrameType::Blob)
+                ))
+                && data
+                    .iter()
+                    .filter(|f| f.frame_type == Some(FrameType::Blob as u64))
+                    .count()
+                    == if i == 0 { 3 } else { 1 },
+            "unexpected Dock frame layout in segment {i}"
+        );
+        for f in frames {
+            ensure!(
+                f.link == LinkState::Linked
+                    && f.payload == PayloadOutcome::Verified
+                    && f.stored != Some(StoredState::Mismatch),
+                "damaged frame at byte {}",
+                f.offset
+            );
+        }
+    }
+    ensure!(
+        groups.next().is_none() && signed.next().is_none(),
+        "unexpected trailing frames or signatures"
+    );
+    Ok(())
+}
+
+fn authenticate(g: &RdfGraph<'_>, h: &Holon, trust: &Trust) -> Result<()> {
+    ensure!(
+        g.end == FileEnd::AtAuthenticatedCommit
+            && g.segment_authentication
+                .iter()
+                .all(|s| s.authenticity == Authenticity::Authenticated),
+        "package signatures do not authenticate under the supplied trust keys"
+    );
+    let writers = std::iter::once("publisher").chain(h.history.iter().map(|r| r.writer.as_str()));
+    for (writer, signature) in writers.zip(g.signatures.iter().filter(|s| !s.checks.is_empty())) {
+        let pk = trust
+            .get(writer)
+            .with_context(|| format!("unknown package writer {writer:?}"))?;
+        let check = &signature.checks[0];
+        ensure!(
+            check.authenticated && check.key_id == key_id(pk),
+            "wrong writer for {writer:?}"
+        );
+    }
+    for r in &h.history {
+        verify(&r.request, trust).context("actor request signature did not verify")?;
+    }
+    Ok(())
+}
+
+fn project(g: &RdfGraph<'_>) -> Result<Holon> {
+    let segs = &g.segment_authentication;
     let blob = |i: usize, m: &str| -> Result<&[u8]> {
         let b = g.blobs.get(i).context("missing package blob")?;
         ensure!(b.media_type.as_deref() == Some(m), "wrong blob type at {i}");
@@ -194,19 +297,6 @@ pub fn read(bytes: &[u8], trust: &Trust) -> Result<Holon> {
         release.wasm == digest(&wasm) && release.shapes == digest(shapes.as_bytes()),
         "release binding mismatch"
     );
-    let expected_signer = |i: usize, who: &str| -> Result<()> {
-        let pk = trust.get(who).context("unknown package writer")?;
-        let s = &signers[i];
-        ensure!(
-            s.segment == segs[i].segment
-                && s.checks.len() == 1
-                && s.checks[0].authenticated
-                && s.checks[0].key_id == key_id(pk),
-            "wrong writer for {who}"
-        );
-        Ok(())
-    };
-    expected_signer(0, "publisher")?;
     let release_id = hex::encode(segs[0].head);
     let mut head = release_id.clone();
     let mut state = BTreeMap::new();
@@ -217,12 +307,10 @@ pub fn read(bytes: &[u8], trust: &Trust) -> Result<Holon> {
             r.subject == release.asset.id && r.previous == head && r.release == release_id,
             "broken application history at {i}"
         );
-        verify(&r.request, trust)?;
         ensure!(
             [ORIGIN, DEST].contains(&r.writer.as_str()) && r.writer == r.request.command.port,
             "wrong recording jurisdiction"
         );
-        expected_signer(i, &r.writer)?;
         state.extend(r.changes.clone());
         history.push(r);
         head = hex::encode(segment.head);

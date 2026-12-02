@@ -40,6 +40,17 @@ Stop the servers when you finish. The signed files remain readable with `explain
 dock stop --run lesson
 ```
 
+## Open a crate file
+
+After the voyage, you can hand someone the repair-parts crate and the run’s public verification keys. With just those files and the Dock binary, they can see who declared the parts in Rotterdam and who accepted them in Felixstowe.
+
+```sh
+crate=runs/lesson/locations/felixstowe/dock/released/lot-02.gts
+dock inspect "$crate" --trust runs/lesson/trust.json
+```
+
+Look for `delivery = on-time` in the current state and `deliver by repair-yard` in the final receipt. Add `--frames` to locate each decision in the file, or `--json` to read its signed request, evidence and changes. Without `--trust`, the inspector displays the same claims with signatures marked `unverified`. [Developer inspection guide](docs/runtime.md#inspect-a-package-offline)
+
 ## Choose a route through the example
 
 | What you want to do | Guide |
