@@ -82,6 +82,19 @@ enum Action {
         #[arg(long = "as")]
         actor: String,
     },
+    /// Inspect a portable Dock GTS file from any directory.
+    Inspect {
+        file: PathBuf,
+        /// Verify publisher, port and actor signatures with this public trust file.
+        #[arg(long)]
+        trust: Option<PathBuf>,
+        /// List each GTS frame with its file offset and encoded length.
+        #[arg(long)]
+        frames: bool,
+        /// Emit a machine-readable report with complete decision receipts.
+        #[arg(long)]
+        json: bool,
+    },
     /// Verify a GTS package file using this run’s trust keys.
     Verify { file: PathBuf },
     /// Print an actor’s local dashboard viewing token.
@@ -299,6 +312,15 @@ fn explain(dir: &Path, id: &str, decision: Option<&str>) -> Result<()> {
 }
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Action::Inspect {
+        file,
+        trust,
+        frames,
+        json,
+    } = &cli.command
+    {
+        return package::inspect::show(file, trust.as_deref(), *frames, *json);
+    }
     let root = std::env::current_dir()?;
     ensure!(
         root.join("templates/north-sea.json").is_file(),

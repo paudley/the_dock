@@ -62,7 +62,32 @@ The global `--run NAME` selects the run. It defaults to `lesson`. Use `dock COMM
 
 The publisher signs a release containing RDF links, a manifest, SHACL shapes and WASM. A guest call uses an import-free module with a 100,000-unit fuel budget and four integer inputs. The host validates the RDF invocation and assessment against the embedded shapes. Decision codes are 0 for satisfied, 1 for failed and 2 for unresolved. The host interprets the result for the operation. A guest can assess a condition. The port holds the keys and appends the signed state changes. [Guest host](../src/guest.rs) · [Shapes](../templates/operations.ttl) · [Package encoding](../src/package.rs)
 
-A run lock serializes changes across the two ports. Before appending receipts or renaming files, the host writes a journal containing the expected old state, tails and destinations. Reopening the run finishes a matching partial append or recognizes a completed move. Unexpected contents produce an error. A participant can inspect a copied file with `dock verify FILE --run NAME`. To act on the current record, the host also checks the index’s registered head and file digest. [Store and recovery](../src/store.rs)
+A run lock serializes changes across the two ports. Before appending receipts or renaming files, the host writes a journal containing the expected old state, tails and destinations. Reopening the run finishes a matching partial append or recognizes a completed move. Unexpected contents produce an error. The operator can check a file against the selected run’s public keys with `dock verify FILE --run NAME`. To act on the current record, the host also checks the index’s registered head and file digest. [Store and recovery](../src/store.rs)
+
+## Inspect a package offline
+
+`dock inspect FILE` reads a canonical crate, container, ship or other Dock holon with PurRDF. It works from any directory with both watchers stopped. You can copy a package out of a running voyage and inspect that snapshot. Its only inputs are the package bytes and any public verification keys you supply. During an art scenario, `dock act --port rotterdam --as sender-lot-04 inspect lot-04 damaged` records a participant’s assessment of damage. The top-level `dock inspect` command reads the resulting receipt without executing the guest or changing the crate.
+
+After the mixed voyage, try the following from the checkout root. The second command uses `jq` to pick the export decision out of the portable history.
+
+```sh
+crate=runs/lesson/locations/felixstowe/dock/released/lot-02.gts
+keys=runs/lesson/trust.json
+dock inspect "$crate" --trust "$keys" --frames
+dock inspect "$crate" --trust "$keys" --json |
+  jq '.segments[].receipt | select(.request.command.op == "clear-export") |
+      {actor: .request.command.actor, writer, outcome, changes}'
+```
+
+Read the report in three steps.
+
+1. **Find the contract.** Segment 0 is the publisher’s release. Its blob frames carry the manifest, WebAssembly module and SHACL shapes. The JSON report lists the asset and its operations under `release`.
+2. **Find the decision.** Each subsequent segment carries one receipt and closes with a commit. In the export receipt, `customs-rotterdam` signs the command and `rotterdam` records the result. The receipt sets `stage` to `export-cleared`. With `--frames`, each row gives the frame’s position within its segment, byte offset from the start of the file and encoded length. Segment openers precede position 1.
+3. **Follow the state forward.** Apply each receipt’s `changes` in file order to reproduce the displayed `state`. Each receipt names the previous segment head and the original release. Later receipts record import release and delivery. The final head identifies the history through delivery.
+
+Both output formats report signature status. Without keys, `unverified` means the reader has checked the frame structure, commits, content hashes and receipt chain, while the named authors are claims. Supply a trusted copy of the public `trust.json` for this voyage to validate the publisher’s release, the recording port’s signature on each decision and the actor’s signature on its request. Failed verification exits with an error. A valid older copy still verifies against the same keys. Compare its head with a trusted current head to check freshness.
+
+Use a canonical package from a dock zone or a compiled release. A transient receiving offer contains a separate dispatch envelope. Restricted inventories in this version remain at the shipper’s workstation. [Package reader](../src/package.rs) · [Inventory model](inventories.md)
 
 ## Read the website or diagnose a stopped action
 
