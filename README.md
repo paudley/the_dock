@@ -6,6 +6,14 @@ The Dock is a working example of holonic development. A crate is a whole with it
 
 Patrick Audley and Kurt Cagle open their article with apples and machine parts that fit inside the same container. The Dock turns their question about conditions of carriage into an executable test. A **lemma** states a condition worth checking, such as “the whole temperature guarantee fits the cargo’s requirements.” A **lambda** implements a named operation that checks it. A **lattice** orders the possible guarantees by inclusion. A reefer promising 3–8 °C overlaps the lettuce’s 0–5 °C requirement and still allows the lettuce to get too warm. You can ask the crate to assess that offer yourself. [Lemmas, Lambdas and Lattices for Executable Holons](https://patrickaudley.com/posts/executable-holons.html) · [Temperature exercise](docs/workshop.md#can-the-lettuce-travel)
 
+## Watch the 60-second demo
+
+<video src="docs/media/the_dock_demo.mp4" controls width="100%">
+  <a href="docs/media/the_dock_demo.mp4">Watch the demo video</a>
+</video>
+
+Four crates leave Rotterdam and two reach Felixstowe. The video starts both ports, runs the scenario, asks why the museum art stayed and opens one signed crate file offline. [Download the video](docs/media/the_dock_demo.mp4)
+
 ## Run the four-crate voyage
 
 From the checkout root on Linux, use Rust 1.98 or newer with Cargo and a native linker. The first build fetches the pinned dependencies and builds Wasmtime. The guests are WebAssembly text files compiled by the Dock CLI. Use a fresh run name for each voyage you want to keep.
