@@ -67,12 +67,12 @@ Look for `delivery = on-time` in the current state and `deliver by repair-yard` 
 | Teach someone to read a holon’s evidence | [Hands-on workshop](docs/workshop.md) · Predict an admission decision, compare two signers and change one contract. |
 | Review a candidate interoperability requirement | [Standards discussion](docs/standards.md) · Trace a release and receipt, identify the local conventions and run evidence-bearing cases. |
 | Understand the host, reproduce a run or diagnose a refusal | [Runtime and operator reference](docs/runtime.md) · Participants, state transitions, commands, files, retries and recovery. |
-| Publish or read a cargo-requirement profile | [Profile catalog](docs/catalog.md) · A DataBook catalog, a storage profile and a Fahrenheit-to-Celsius transformer, with a bacon-crate declaration to try them on. |
+| Publish or read a cargo-requirement profile | [Profile catalog](docs/catalog.md) · A DataBook catalog, a storage profile and a Fahrenheit-to-Celsius transformer, with a bacon-crate declaration to try them on and `dock resolve` to convert it. |
 | Write a script or choose an incident | [Scenario catalogue and authoring guide](scenarios/README.md) · Runnable cases, expected holds and a small sensor exercise. |
 
 ## Verify the example
 
-The Python exercise runs the actual CLI and both port processes in a temporary directory. It checks signed declarations and custody, port-specific decisions, scoped disclosure, sealed-inventory opening by four recipients and refusals for others, spoilage, damage, late delivery, command retries, package integrity and the effect of changing the lettuce contract. The Rust unit tests exercise journal recovery after an interrupted append and a completed file move, and the sealed inventory’s authenticated empty opening against unavailable evidence. [Voyage checks](tests/voyage.py) · [Recovery test](src/store.rs) · [Sealed inventory test](src/inventory.rs)
+The Python exercise runs the actual CLI and both port processes in a temporary directory. It checks signed declarations and custody, port-specific decisions, scoped disclosure, sealed-inventory opening by four recipients and refusals for others, spoilage, damage, late delivery, command retries, package integrity and the effect of changing the lettuce contract. The Rust unit tests exercise journal recovery after an interrupted append and a completed file move, and the sealed inventory’s authenticated empty opening against unavailable evidence. The Lua sandbox has no ambient libraries, pattern matching or loader functions, and limits instructions and memory. [Voyage checks](tests/voyage.py) · [Recovery test](src/store.rs) · [Sealed inventory test](src/inventory.rs) · [Lua sandbox](src/resolve/lua.rs)
 
 ```sh
 cargo test --locked --bin dock

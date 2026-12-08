@@ -21,13 +21,18 @@ clap = { version = "4", features = ["derive"] }
 fs2 = "0.4"
 getrandom = "0.3"
 hex = "0.4"
+mlua = { version = "0.12", features = ["lua54", "vendored"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 tempfile = "3"
+thiserror = "2"
 tiny_http = "0.12"
+ureq = { version = "3", default-features = false }
 wasmtime = { version = "38", default-features = false, features = ["winch", "runtime", "std"] }
 wat = "1"
 purrdf-gts = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "77d54471cdf17c66297d87f9a26b906eeac6876c" }
+purrdf-rdf = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "77d54471cdf17c66297d87f9a26b906eeac6876c" }
 purrdf-shapes = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "77d54471cdf17c66297d87f9a26b906eeac6876c" }
 
 [profile.dev]

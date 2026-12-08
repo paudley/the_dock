@@ -30,7 +30,12 @@ jobs:
           pipx install uv==0.11.28
           cd catalog
           uv run --locked check.py
-      - name: Run both ports and the scenario checks
+          uv run --locked python test_host.py
+      - name: Build the CLI
+        run: cargo +stable build --locked --bin dock
+      - name: Resolve declarations against the served catalog
         run: |
-          cargo +stable build --locked --bin dock
-          python3 -B tests/voyage.py target/debug/dock
+          cd catalog
+          uv run --locked python test_resolve.py
+      - name: Run both ports and the scenario checks
+        run: python3 -B tests/voyage.py target/debug/dock
