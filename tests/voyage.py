@@ -341,14 +341,13 @@ class Exercise:
         self.dock("verify", str(path), succeeds=False)
         # While the damaged crate is registered in receiving, the public event stream reports the failure,
         # and the port still answers later commands.
-        try:
-            urlopen(Request(self.port_url("rotterdam") + "/events"))
-            raise AssertionError("the event stream served a damaged crate")
-        except HTTPError as error:
-            assert error.code == 500 and b"unexpected file contents" in error.read()
+        with urlopen(Request(self.port_url("rotterdam") + "/events")) as response:
+            body = response.read()
+        assert b"event: unavailable" in body and b"unexpected file contents" in body, body
         still = self.origin("customs-rotterdam", "--id", "damaged-still-serving", "clear-export", "lot-04", succeeds=False)
         assert "unexpected file contents" in still, still
         path.write_bytes(good)
+        assert "assets" in self.view("rotterdam")
         self.dock("expect", "lot-04", "customs", "held")
         self.dock("verify", str(path))
         # The completed paperwork lets the same inventory revision clear.

@@ -362,6 +362,15 @@ fn http(
                 Ok(())
             };
             match rendered {
+                // The browser stream reports the failure as an event; the stream reconnects after repair.
+                Err(e) if path == "/events" => (
+                    200,
+                    "text/event-stream",
+                    format!(
+                        "retry: 800\nevent: unavailable\ndata: {}\n\n",
+                        serde_json::to_string(&format!("{e:#}"))?
+                    ),
+                ),
                 Err(e) => (500, "text/plain", format!("{e:#}")),
                 Ok(()) => {
                     let data = serde_json::to_string(&cache[viewer].1)?;

@@ -14,7 +14,7 @@ article strong{display:block;margin-bottom:.3rem}code{overflow-wrap:anywhere}sma
 <script>
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
-let stream,last='',expanded=new Set();
+let stream,last='',failure=null,expanded=new Set();
 function display(s){
  document.title=s.port+' · The Dock';$('port').textContent=s.port[0].toUpperCase()+s.port.slice(1);
  $('voyage').textContent='North Sea voyage · '+s.voyage+' · minute '+s.minute;$('who').textContent=s.viewer+' view';
@@ -39,8 +39,9 @@ function display(s){
   board.append(section);
  }
 }
-function connect(){stream?.close();stream=new EventSource('/events');stream.onmessage=e=>{$('status').textContent='Live';if(e.data!==last){last=e.data;display(JSON.parse(e.data))}};
- stream.onerror=()=>{$('status').textContent='Waiting for next port update…'};}
+function connect(){stream?.close();stream=new EventSource('/events');stream.onmessage=e=>{failure=null;$('status').textContent='Live';if(e.data!==last){last=e.data;display(JSON.parse(e.data))}};
+ stream.addEventListener('unavailable',e=>{failure=JSON.parse(e.data);$('status').textContent=failure});
+ stream.onerror=()=>{$('status').textContent=failure??'Waiting for next port update…'};}
 $('login').onsubmit=async e=>{e.preventDefault();const r=await fetch('/session',{method:'POST',body:$('token').value});$('token').value='';$('status').textContent=await r.text();if(r.ok){last='';connect()}};
 connect();
 </script></body></html>
