@@ -115,7 +115,7 @@ DEFECTS = {
     "a changed version": (STORAGE, "version: 1.0.0", "version: 1.0.1", "has version 1.0.1"),
     "an IRI that disagrees with the entry version": (
         "catalog.databook.md", 'profiles/storage-requirement/1.0.0> a dock:Profile , dock:StorageRequirementProfile ;\n    dock:name "storage-requirement" ;\n    dock:version "1.0.0"',
-        'profiles/storage-requirement/1.0.0> a dock:Profile , dock:StorageRequirementProfile ;\n    dock:name "storage-requirement" ;\n    dock:version "2.0.0"', "storage-requirement/1.0.0"),
+        'profiles/storage-requirement/1.0.0> a dock:Profile , dock:StorageRequirementProfile ;\n    dock:name "storage-requirement" ;\n    dock:version "2.0.0"', "the IRI does not end in"),
 }
 
 
