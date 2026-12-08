@@ -1,7 +1,9 @@
 use crate::{
     guest::Guests,
     model::*,
-    package, simulation,
+    package,
+    resolve::CatalogConfig,
+    simulation,
     store::{self, World},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -77,7 +79,12 @@ pub fn submit(dir: &Path, c: Command) -> Result<String> {
     Ok(r.message)
 }
 
-fn queued(dir: &Path, port: &str, guests: &mut Guests) -> Result<()> {
+fn queued(
+    dir: &Path,
+    port: &str,
+    guests: &mut Guests,
+    catalog: Option<&CatalogConfig>,
+) -> Result<()> {
     let loc = location(dir, port)?;
     let mut inputs = Vec::new();
     for (sub, offer) in [("inbox", false), ("dock/receiving", true)] {
@@ -130,7 +137,7 @@ fn queued(dir: &Path, port: &str, guests: &mut Guests) -> Result<()> {
                 request.command.port == port,
                 "request is addressed to another port"
             );
-            simulation::execute(&mut w, guests, &request)
+            simulation::execute(&mut w, guests, catalog, &request)
         })();
         let reply = match res {
             Ok(message) => Reply { ok: true, message },
@@ -182,9 +189,10 @@ fn queued(dir: &Path, port: &str, guests: &mut Guests) -> Result<()> {
             args: vec![],
             declaration: None,
             inventory_reference: None,
+            databook: None,
         };
         let req = package::sign(c, &w.signer(port)?)?;
-        simulation::execute(&mut w, guests, &req)?;
+        simulation::execute(&mut w, guests, catalog, &req)?;
     }
     Ok(())
 }
@@ -337,7 +345,10 @@ fn http(
     req.respond(response)?;
     Ok(())
 }
-pub fn serve(dir: &Path, port: &str, listen: &str) -> Result<()> {
+pub fn serve(dir: &Path, port: &str, listen: &str, catalog: Option<(&str, &str)>) -> Result<()> {
+    let catalog = catalog
+        .map(|(iri, base)| CatalogConfig::new(iri, base))
+        .transpose()?;
     let addr: std::net::SocketAddr = listen.parse()?;
     ensure!(
         addr.ip().is_loopback(),
@@ -376,7 +387,7 @@ pub fn serve(dir: &Path, port: &str, listen: &str) -> Result<()> {
         format!("http://{}", server.server_addr()).as_bytes(),
     )?;
     while !stop.exists() {
-        queued(dir, port, &mut guests)?;
+        queued(dir, port, &mut guests, catalog.as_ref())?;
         if let Some(req) = server.recv_timeout(Duration::from_millis(35))? {
             // A disconnected browser can close its event stream between polls.
             if let Err(e) = http(req, port, dir, &tokens, &mut cache) {
@@ -390,7 +401,7 @@ pub fn serve(dir: &Path, port: &str, listen: &str) -> Result<()> {
     fs::remove_file(loc.join("address"))?;
     Ok(())
 }
-pub fn start(dir: &Path, run: &str) -> Result<()> {
+pub fn start(dir: &Path, run: &str, catalog: Option<(&str, &str)>) -> Result<()> {
     for port in [ORIGIN, DEST] {
         let loc = location(dir, port)?;
         if !running(&loc)? {
@@ -404,6 +415,11 @@ pub fn start(dir: &Path, run: &str) -> Result<()> {
             std::os::unix::process::CommandExt::process_group(&mut launcher, 0);
             let mut child = launcher
                 .args(["--run", run, "serve", port])
+                .args(
+                    catalog
+                        .into_iter()
+                        .flat_map(|(iri, base)| ["--catalog", iri, "--catalog-base", base]),
+                )
                 .stdin(std::process::Stdio::null())
                 .stdout(log.try_clone()?)
                 .stderr(log)

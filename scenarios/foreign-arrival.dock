@@ -1,0 +1,17 @@
+# A shipper outside the Dock declares a bacon crate in a DataBook (32-41 F).
+# Start both ports with --catalog and --catalog-base so the origin port can fetch the transformer.
+act --port rotterdam --as sender-northfield --id arrive-bacon arrive-foreign bacon-07 box-r market catalog/fixtures/bacon-crate.databook.md
+expect bacon-07 declared-unit Fahrenheit
+expect bacon-07 normalized-low-c 0
+expect bacon-07 normalized-high-c 5
+# The new crate is handled like a registered one.
+act --port rotterdam --as sender-northfield declare bacon-07 market
+act --port rotterdam --as sender-northfield dispatch bacon-07
+wait bacon-07 received
+act --port rotterdam --as customs-rotterdam clear-export bacon-07
+act --port rotterdam --as rotterdam reserve bacon-07
+act --port rotterdam --as crew-rotterdam-1 start-lift bacon-07 crane-rotterdam-1 crew-rotterdam-1
+act --port rotterdam --as crew-rotterdam-1 finish-lift bacon-07
+expect bacon-07 stage packed
+expect bacon-07 container box-r
+explain bacon-07 --decision arrive-foreign

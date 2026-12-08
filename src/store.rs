@@ -166,6 +166,11 @@ pub fn recreate(root: &Path, run: &str) -> Result<()> {
         )?;
         trust.insert(id, public);
     }
+    // The origin port publishes the release of a crate that arrives from outside the run.
+    save(
+        &dir.join("credentials/publisher.key"),
+        &fs::read(build.join("publisher.key")).context("read the publisher credential")?,
+    )?;
     for port in [ORIGIN, DEST] {
         for zone in [
             "receiving",
@@ -269,6 +274,53 @@ impl World {
             .context("missing zone")?
             .to_string_lossy()
             .into_owned())
+    }
+    /// Publish and register a new asset in the warehouse of its home port.
+    ///
+    /// The release is signed with the run's publisher credential, the asset gets its own
+    /// signing key and viewing token, and the index lists it. The index is saved by the next
+    /// [`World::commit`], so an error before that commit leaves the run's registry unchanged.
+    pub fn register(
+        &mut self,
+        asset: Asset,
+        wasm: &[u8],
+        shapes: &str,
+        operations: Vec<String>,
+    ) -> Result<()> {
+        let id = name(&asset.id)?.to_owned();
+        ensure!(
+            !self.index.assets.contains_key(&id),
+            "{id} is already registered"
+        );
+        let path = place(&asset.home, "warehouse", &id);
+        let bytes = package::release(asset, wasm, shapes, operations, &self.signer("publisher")?)?;
+        let head = package::read(&bytes, &self.trust)?.head;
+        let credentials = self.dir.join("credentials");
+        let key_path = credentials.join(format!("{id}.key"));
+        let signing = if key_path.exists() {
+            package::key(&key_path)?
+        } else {
+            let secret = package::secret()?;
+            save(&key_path, &secret)?;
+            SigningKey::from_bytes(&secret)
+        };
+        let token_path = credentials.join(format!("{id}.token"));
+        if !token_path.exists() {
+            save(&token_path, hex::encode(package::secret()?).as_bytes())?;
+        }
+        self.trust
+            .insert(id.clone(), signing.verifying_key().to_bytes());
+        save_json(&self.dir.join("trust.json"), &self.trust)?;
+        save(&self.dir.join(&path), &bytes)?;
+        self.index.assets.insert(
+            id,
+            Entry {
+                path,
+                digest: digest(&bytes),
+                head,
+            },
+        );
+        Ok(())
     }
     pub fn commit(
         &mut self,

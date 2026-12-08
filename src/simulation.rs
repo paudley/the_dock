@@ -3,6 +3,7 @@ use crate::{
     inventory,
     model::*,
     package,
+    resolve::{self, CatalogConfig},
     store::{self, Positions, Receipts, World},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -15,6 +16,9 @@ struct Action<'a> {
     receipts: Receipts,
     positions: Positions,
     policy: String,
+    catalog: Option<&'a CatalogConfig>,
+    /// An arrival repeated an accepted one, so no receipt is due.
+    settled: bool,
 }
 impl Action<'_> {
     fn c(&self) -> &Command {
@@ -110,14 +114,20 @@ impl Action<'_> {
             "advance" | "inspect" | "weigh" | "accept-loan" | "disclose-source"
             | "offer-custody" | "take-custody" => 1..=1,
             "assess-load" => 3..=3,
+            "arrive-foreign" => 2..=2,
             _ => bail!("unknown operation {}", c.op),
         };
+        ensure!(
+            c.databook.is_some() == (c.op == "arrive-foreign"),
+            "only arrive-foreign carries a DataBook, and it requires one"
+        );
         ensure!(
             permitted.contains(&args.len()),
             "{} takes {permitted:?} arguments",
             c.op
         );
         match c.op.as_str() {
+            "arrive-foreign" => self.arrive_foreign(&c),
             "declare" => self.declare(&c),
             "dispatch" => self.dispatch(&c),
             "receive" => self.receive(&c),
@@ -139,6 +149,179 @@ impl Action<'_> {
             _ => unreachable!(),
         }
     }
+    /// Register a crate whose storage requirement the shipper declared in a DataBook.
+    ///
+    /// The shipper's authority is checked before the catalog is consulted. The declaration is
+    /// normalized into Celsius, assessed against the chosen cold storage and, only if it is
+    /// admissible, registered with a signed receipt that records both what the shipper
+    /// declared and what the Dock calculated.
+    fn arrive_foreign(&mut self, c: &Command) -> Result<String> {
+        let id = c.target.as_str();
+        ensure!(c.port == ORIGIN, "foreign crates arrive at {ORIGIN}");
+        let text = c.databook.as_deref().context("missing DataBook")?;
+        let declared_digest = resolve::sha256(text.as_bytes());
+        let (container, consignee) = (c.argument(0)?, c.argument(1)?);
+
+        let shipper = self.h(&c.actor)?.asset().clone();
+        let authority = shipper
+            .labels
+            .get("authority")
+            .filter(|_| shipper.role == "shipper")
+            .with_context(|| format!("{} has no authority over foreign arrivals", c.actor))?
+            .clone();
+        let declared = resolve::Declared::parse(text)?;
+        let crate_iri = format!("{authority}{id}");
+        ensure!(
+            declared.requirement().crate_iri == crate_iri,
+            "the declaration binds {}, but {} has authority only over {crate_iri}",
+            declared.requirement().crate_iri,
+            c.actor
+        );
+
+        if self.w.index.assets.contains_key(id) {
+            let existing = self.h(id)?;
+            ensure!(
+                existing.asset().labels.get("shipper") == Some(&c.actor)
+                    && !existing.field("databook-digest").is_empty(),
+                "{id} is registered and did not arrive from {}",
+                c.actor
+            );
+            ensure!(
+                existing.field("databook-digest") == declared_digest,
+                "{id} is already registered from a different DataBook ({}); this one is {declared_digest}",
+                existing.field("databook-digest")
+            );
+            self.settled = true;
+            return Ok("admitted".into());
+        }
+
+        let catalog = self.catalog.context(
+            "this port has no profile catalog; start it with --catalog and --catalog-base",
+        )?;
+        let resolution = resolve::resolve_declared(declared, catalog)?;
+        let (low, high) = (
+            resolution.requirement.lower_bound,
+            resolution.requirement.upper_bound,
+        );
+        let kg = resolution
+            .requirement
+            .kilograms()
+            .context("the declared quantity must be a positive number of dock:Kilogram")?;
+        ensure!(
+            self.h(consignee)?.asset().role == "consignee",
+            "{consignee} is not a consignee"
+        );
+        self.at(container, ORIGIN)?;
+        let storage = self.h(container)?.asset().clone();
+        ensure!(
+            storage.role == "container" && storage.label("type")? == "reefer",
+            "{container} is not cold storage"
+        );
+        let (offered_low, offered_high) = (storage.number("low_c")?, storage.number("high_c")?);
+        ensure!(offered_low <= offered_high, "invalid reefer guarantee");
+        let donor = resolve::crate_guest(self.w)?;
+        let args = [low, high, offered_low, offered_high];
+        let result = self
+            .guests
+            .call(self.w.load(&donor)?, "assess-load", args)?;
+        ensure!(
+            result == 0,
+            "{container} guarantees {offered_low}..{offered_high} Celsius and cannot hold {id}, which needs {low}..{high} Celsius; no crate is registered"
+        );
+
+        let (wasm, shapes, operations) = {
+            let guest = self.h(&donor)?;
+            (
+                guest.wasm.clone(),
+                guest.shapes.clone(),
+                guest.release.operations.clone(),
+            )
+        };
+        let requirement = &resolution.declared;
+        let asset = Asset {
+            id: id.into(),
+            role: "crate".into(),
+            home: ORIGIN.into(),
+            facts: [("kg", kg), ("low_c", low), ("high_c", high)]
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v))
+                .collect(),
+            labels: [
+                ("shipper", c.actor.as_str()),
+                ("consignee", consignee),
+                ("container", container),
+                ("commodity", requirement.cargo.as_str()),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect(),
+        };
+        self.w.register(asset, &wasm, &shapes, operations)?;
+
+        let unit = |iri: &str| iri.rsplit('#').next().unwrap_or(iri).to_owned();
+        let declared_unit = unit(&requirement.temperature_unit);
+        for (key, value) in [
+            ("databook-digest", declared_digest.clone()),
+            ("declared-unit", declared_unit.clone()),
+            ("declared-low", requirement.lower_bound.to_string()),
+            ("declared-high", requirement.upper_bound.to_string()),
+            ("normalized-low-c", low.to_string()),
+            ("normalized-high-c", high.to_string()),
+            ("arrival", c.id.clone()),
+        ] {
+            self.change(id, key, value)?;
+        }
+        let mut evidence = vec![
+            ("declaration-digest", declared_digest),
+            ("declaration-iri", resolution.declaration.clone()),
+            ("declared-crate", requirement.crate_iri.clone()),
+            (
+                "declared-requirement",
+                format!(
+                    "{}..{} {declared_unit}",
+                    requirement.lower_bound, requirement.upper_bound
+                ),
+            ),
+            (
+                "declared-interval-hours",
+                format!("{}..{}", requirement.from_hour, requirement.to_hour),
+            ),
+            ("normalized-requirement", format!("{low}..{high} Celsius")),
+            ("offered-container", container.to_owned()),
+            (
+                "offered-guarantee",
+                format!("{offered_low}..{offered_high} Celsius"),
+            ),
+            ("assess-load", format!("{args:?} => {result}")),
+            ("assess-load-guest", donor),
+            ("shipper-signature", self.request.signature.clone()),
+        ];
+        match &resolution.conversion {
+            Some(conversion) => {
+                for (key, value) in [
+                    ("profile-version", &conversion.version),
+                    ("block-digest", &conversion.block_digest),
+                ] {
+                    self.change(id, key, value)?;
+                }
+                evidence.extend([
+                    ("catalog", conversion.catalog.clone()),
+                    ("profile", conversion.profile.clone()),
+                    ("profile-version", conversion.version.clone()),
+                    ("profile-digest", conversion.profile_digest.clone()),
+                    ("transform", conversion.transform.clone()),
+                    ("block", conversion.block.clone()),
+                    ("block-digest", conversion.block_digest.clone()),
+                ]);
+            }
+            None => evidence.push(("conversion", "none; declared in Celsius".into())),
+        }
+        for (key, value) in evidence {
+            self.evidence(id, key, value)?;
+        }
+        Ok("admitted".into())
+    }
+
     fn declare(&mut self, c: &Command) -> Result<String> {
         let id = c.target.as_str();
         let port = c.port.as_str();
@@ -1004,7 +1187,12 @@ impl Action<'_> {
     }
 }
 
-pub fn execute(w: &mut World, guests: &mut Guests, req: &Signed) -> Result<String> {
+pub fn execute(
+    w: &mut World,
+    guests: &mut Guests,
+    catalog: Option<&CatalogConfig>,
+    req: &Signed,
+) -> Result<String> {
     let c = &req.command;
     package::verify(req, &w.trust)?;
     for n in [&c.id, &c.actor, &c.target] {
@@ -1030,9 +1218,14 @@ pub fn execute(w: &mut World, guests: &mut Guests, req: &Signed) -> Result<Strin
         receipts: BTreeMap::new(),
         positions: BTreeMap::<String, PathBuf>::new(),
         policy,
+        catalog,
+        settled: false,
     };
     let result = a.handle()?;
-    ensure!(!a.receipts.is_empty(), "operation produced no receipt");
+    ensure!(
+        !a.receipts.is_empty() || a.settled,
+        "operation produced no receipt"
+    );
     a.w.commit(req, a.receipts, a.positions, &result)?;
     Ok(result)
 }

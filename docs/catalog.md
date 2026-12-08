@@ -15,11 +15,11 @@ The example keeps four roles apart. Each answers a different question, and none 
 | Catalog service | Which bytes belong to this IRI and version? | Which transformer applies, whether to run it or whether to admit a crate. |
 | Receiving dock | Does this declaration match a profile, did the conversion hold, and can its storage meet the result? | What the shipper meant beyond what the profile captured. |
 
-The catalog service belongs with the publisher's side of that table. The receiving dock fetches from it as one more outside party and keeps the selection, execution and admission decisions for itself. The repository holds all four roles so a reader can follow one exchange end to end. A deployment could place each role under a different organization without changing the documents. The Dock's use of the catalog is `dock resolve`, described under [Resolve a declaration](#resolve-a-declaration). It covers the receiving dock's column of the table. Admission, registration of a crate and a signed receipt are not part of it.
+The catalog service belongs with the publisher's side of that table. The receiving dock fetches from it as one more outside party and keeps the selection, execution and admission decisions for itself. The repository holds all four roles so a reader can follow one exchange end to end. A deployment could place each role under a different organization without changing the documents. The Dock's use of the catalog is `dock resolve`, described under [Resolve a declaration](#resolve-a-declaration), and the `arrive-foreign` action, described under [Arrive from a DataBook](#arrive-from-a-databook). The first covers the receiving dock's column of the table without writing anything. The second admits a crate on that result and signs what it decided.
 
 ## What the exercise tests
 
-The example is also a way to find where a draft DataBook, catalog or receipt convention fails when a real host has to use it. The formats are different on purpose. GTS carries signed, replayable history in a binary package. A DataBook is a document a person reads, with addressable blocks. A normative specification that covers both, and possibly OKF alongside them, has to say what crosses between them. The completed example will have a DataBook declaration arrive at the Dock and a signed GTS receipt answer it. The resolution step is built. The arrival and the receipt are not. It does not exercise OKF.
+The example is also a way to find where a draft DataBook, catalog or receipt convention fails when a real host has to use it. The formats are different on purpose. GTS carries signed, replayable history in a binary package. A DataBook is a document a person reads, with addressable blocks. A normative specification that covers both, and possibly OKF alongside them, has to say what crosses between them. A DataBook declaration arrives at the Dock and a signed GTS receipt answers it. The example does not exercise OKF.
 
 ### Exercised by the files
 
@@ -39,15 +39,70 @@ The example is also a way to find where a draft DataBook, catalog or receipt con
 | What identifies the code that ran? | The profile digest covers the document and the block digest covers the text that ran. The result carries both, with the profile IRI and version, for a receipt to cite. |
 | What does "approved" mean to a host? | The Dock selects only transformers that the catalog marks approved, and it requires exactly one match. It runs the block under that standing policy: the profile bytes match the catalog's digest, the block is marked executable for Lua, and the block runs with only `string`. |
 
-### Left for the Dock's use of the catalog
+### Answered by the arrival receipt
 
-These questions need a host that writes a receipt. The files and the resolution do not answer them yet.
-
-| Question | What the later work must settle |
+| Question | What the receipt does |
 |---|---|
-| What does a receipt cite from a DataBook? | A receipt that cites a declaration by digest does not carry the document, so a reader needs the signed history and the cited bytes. A digest of the declaration still has to be defined. |
+| What does a receipt cite from a DataBook? | The receipt records the declaration's `id`, its digest and the crate IRI it binds. The signed request in the same receipt carries the DataBook text, so the signed history alone holds the document the digest covers. |
+| What does a declaration digest cover? | The digest is `sha256:` followed by the SHA-256 of the whole DataBook file's bytes, exactly as the shipper's file was read. It is not a block digest and does not survive a conversion that rewrites the header. |
+| What does a second reader recover? | The `declared-*` fields hold what the shipper said and the `normalized-*`, `profile-*` and `block-digest` fields hold what the Dock calculated. [Read the arrival receipt](#read-the-arrival-receipt) |
+
+### Still open
+
+| Question | What a later change would settle |
+|---|---|
 | Does a digest survive a format round trip? | A digest over whole DataBook bytes changes if a conversion normalizes the header, even when the body bytes are unchanged. This is untested here. A profile may need to say which bytes a digest covers. |
-| What does a second reader recover? | A reader should be able to tell what was declared from what the Dock calculated. |
+
+## Arrive from a DataBook
+
+`arrive-foreign` takes a crate that has never been registered in the run. The shipper's declaration DataBook is the only description of it. The action reads the declaration, normalizes it through the catalog, assesses it against a chosen cold-storage container and registers the crate only if every step succeeds.
+
+The shipper `sender-northfield` is in the North Sea template with an `authority` label, `https://northfield-provisions.example/crates/`. It binds a crate ID to the declaration's crate IRI. The shipper may arrive `bacon-07` only with a declaration whose `dock:crate` is that label followed by `bacon-07`. Another shipper has no authority over foreign arrivals, and the shipper cannot present the same declaration under a different crate ID. These checks run before the catalog is consulted.
+
+The port process, and not the signed request, knows the catalog. Start both ports with it, from the repository root with the catalog host running:
+
+```sh
+(cd catalog && uv run --locked python host.py --port 8080) &
+dock recreate north-sea --run arrive
+dock start --run arrive --catalog https://the-dock.example/catalog --catalog-base http://127.0.0.1:8080
+dock act --run arrive --port rotterdam --as sender-northfield --id arrive-bacon \
+  arrive-foreign bacon-07 box-r market catalog/fixtures/bacon-crate.databook.md
+```
+
+The arguments are the cold-storage container, the consignee and the declaration file. The CLI reads the file and signs its bytes into the request, so the port never opens a path the sender names. `dock scenario foreign-arrival --run arrive` runs the arrival and then handles the new crate like a registered one: declaration, dispatch, export clearance, a bay, a lift and packing into `box-r`.
+
+| Outcome | What happens |
+|---|---|
+| Accepted | The release is published for `bacon-07` from the first registered crate's guest, with `kg`, `low_c` and `high_c` taken from the normalized requirement. One signed receipt is its first decision. The crate waits in the Rotterdam warehouse like the template crates. |
+| Refused: no authority, wrong crate IRI, missing unit, no or several approved transformers, a bound that is not a whole degree, an unavailable catalog, or a container whose guarantee does not fit within 0–5 °C | The command fails with the reason. Nothing is registered: `dock explain bacon-07` reports an unknown holon and the run's index is unchanged. |
+| Repeated | The same signed command ID returns the recorded result. A new command ID with the same DataBook finds the crate by its recorded digest and writes nothing. A different DataBook for a registered crate is a conflict. The catalog is not consulted again. |
+
+The release is signed with the run's publisher credential, which `recreate` copies into the run's `credentials` directory so that the origin port can publish it. The run is a teaching sandbox on one machine. A deployment would publish new releases from a separate service.
+
+### Read the arrival receipt
+
+```sh
+dock explain bacon-07 --decision arrive-foreign --run arrive
+crate=$(find runs/arrive/locations -name bacon-07.gts)
+dock inspect "$crate" --trust runs/arrive/trust.json --json
+```
+
+The package moves between zones as the crate is handled, so `find` locates its current file. The first receipt in the history is the arrival. Its `evidence` holds these fields.
+
+| Field | What it says | Whose statement |
+|---|---|---|
+| `declaration-digest`, `declaration-iri`, `declared-crate` | The whole-file digest, DataBook `id` and crate IRI of the declaration. The request's `command.databook` holds the same text. | The shipper's |
+| `declared-requirement`, `declared-interval-hours` | `32..41 Fahrenheit` and `0..48` as written. | The shipper's |
+| `catalog`, `profile`, `profile-version`, `profile-digest`, `transform` | The catalog IRI and the selected transformer profile, its version, the digest of its bytes and the named transform. | The Dock's selection |
+| `block`, `block-digest` | The Lua block that ran and the digest of its text. | The Dock's selection |
+| `normalized-requirement` | `0..5 Celsius`, the result of the block. | The Dock's calculation |
+| `offered-container`, `offered-guarantee`, `assess-load`, `assess-load-guest` | The chosen box, its guarantee, the guest's call as `[required low, required high, offered low, offered high] => 0` and the crate whose guest answered. | The Dock's calculation |
+
+The crate's current `state` repeats the compact subset that a reader of `dock inspect` without `--json` sees: `databook-digest`, `declared-unit`, `declared-low`, `declared-high`, `normalized-low-c`, `normalized-high-c`, `profile-version` and `block-digest`.
+
+To check the chain: compute `sha256sum` of the declaration file and compare it with `declaration-digest`; fetch the profile named by `profile` and compare `sha256sum` with `profile-digest`; compute the block digest as described under [identifiers](#identifiers-and-what-they-recover) and compare it with `block-digest`. A declaration already in Celsius needs no conversion, so its receipt records `conversion` as `none; declared in Celsius` and no profile fields.
+
+The catalog fetch, the SHACL checks and the Lua conversion run inside the port's request handling while it holds the run lock. Each catalog request is limited to 10 seconds, and a slow catalog delays other commands in the run for that long per request.
 
 ## Where the example departs from the DataBook reference
 

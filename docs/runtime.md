@@ -47,6 +47,7 @@ The global `--run NAME` selects the run. It defaults to `lesson`. Use `dock COMM
 | Introduce an incident | During a lift the assigned crane can send `drop-on-side lot-04`. The dock can send `power-off box-r` or `sensor-off box-r`. Use `advance rotterdam 60` while Rotterdam owns the clock to supply a 60-minute interval. |
 | Synchronize or assert | `wait TARGET STAGE` polls for up to 30 seconds. `expect TARGET FIELD VALUE` checks immediately. Both read verified state. |
 | Normalize a foreign declaration | `dock resolve DECLARATION.databook.md --catalog IRI --catalog-base URL` fetches the catalog, converts a non-Celsius storage requirement with its approved Lua transformer and prints the result. Add `--container ID` to assess it against a container in the selected run. [Profile catalog](catalog.md#resolve-a-declaration) |
+| Admit a foreign crate | Start the ports with `dock start --catalog IRI --catalog-base URL`, then `dock act --port rotterdam --as sender-northfield arrive-foreign CRATE CONTAINER CONSIGNEE FILE`. The origin port normalizes the DataBook through the catalog, assesses it against the container and registers the crate with one signed receipt. Nothing is registered on refusal. [Arrive from a DataBook](catalog.md#arrive-from-a-databook) |
 | Explain a decision | `explain TARGET` gives current state and the complete receipt history. Add `--decision ID` for one decision, or use an operation name for its latest occurrence. |
 | Repeat a request | Supply `--id NAME` on the first request and reuse the same ID and inputs on retry. A completed request returns its recorded result. Changed signed inputs under the same ID produce a conflict. |
 | Recreate a lesson | `compile` builds templates. `recreate` instantiates fresh keys and packages. `start` prints current URLs. `stop` keeps evidence. `wipe` deletes a stopped run. |
@@ -55,6 +56,7 @@ The global `--run NAME` selects the run. It defaults to `lesson`. Use `dock COMM
 
 | Location | Contents |
 |---|---|
+| `runs/NAME/credentials/` | Each actor's signing key and viewing token. A foreign crate that arrives gets its own pair, and `publisher.key` lets the origin port publish its release. |
 | `build/` | Publishing key, current build selector and versioned templates. The build version includes the private authoring fixtures. |
 | `runs/NAME/locations/PORT/` | Watcher inbox, replies, rejected requests, server log and address. Under `dock/` the active packages move through zones such as `receiving/`, `secure-bay/` and `released/`. |
 | `runs/NAME/locations/at-sea/dock/aboard/` | The ship, its containers and their crates while sailing. File histories grow as actions occur. |

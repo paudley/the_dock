@@ -12,6 +12,7 @@ A scenario is a script of CLI actions. Each action reaches the same signer, port
 | [missed-repair](missed-repair.dock) | Can intact cargo still fail its purpose? | The crossing consumes 180 minutes. A 75-minute occupied lift at the destination pushes the parts past minute 240. |
 | [discrepancy](discrepancy.dock) | Can a valid signature accompany an inaccurate declaration? | The 2,100 kg claim and 2,400 kg destination weighing produce a hold on the unloaded parts. |
 | [secure-handling](secure-handling.dock) | When does an impact become confirmed damage? | The crane reports an impact during the lift. The art crate requests inspection. A separate inspection by the shipper records damage. |
+| [foreign-arrival](foreign-arrival.dock) | Can a crate the run has never seen arrive from a DataBook? | A bacon crate declared as 32–41 °F is registered with a receipt that cites the declaration digest, the transformer profile version, its block digest and the 0–5 °C result. It then packs into `box-r`. Start the ports with `--catalog` and `--catalog-base` and serve the catalog first. [Arrive from a DataBook](../docs/catalog.md#arrive-from-a-databook) |
 | [outsider](outsider.dock) | Where is a refused inventory request recorded? | The outsider’s holon records `inventory-access-denied`. |
 | [insider-disclosure](insider-disclosure.dock) | What can an authorized shipper reveal? | A signed disclosure lets one observer read one workstation original. The package request and the customs hold remain separately inspectable. |
 

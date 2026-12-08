@@ -26,6 +26,21 @@ struct Cli {
     #[command(subcommand)]
     command: Action,
 }
+/// The profile catalog a port consults when it must convert a foreign declaration.
+#[derive(clap::Args)]
+struct CatalogArgs {
+    /// IRI of the catalog, such as https://the-dock.example/catalog.
+    #[arg(long, requires = "catalog_base")]
+    catalog: Option<String>,
+    /// Where the catalog IRI's origin is served, such as http://127.0.0.1:8080.
+    #[arg(long, requires = "catalog")]
+    catalog_base: Option<String>,
+}
+impl CatalogArgs {
+    fn pair(&self) -> Option<(&str, &str)> {
+        self.catalog.as_deref().zip(self.catalog_base.as_deref())
+    }
+}
 #[derive(Subcommand)]
 enum Action {
     /// Compile and sign the template releases under build/.
@@ -38,7 +53,10 @@ enum Action {
     /// Delete the selected stopped run, including its credentials and evidence.
     Wipe,
     /// Start both port watchers and print their dashboard URLs.
-    Start,
+    Start {
+        #[command(flatten)]
+        catalog: CatalogArgs,
+    },
     /// Stop both ports and keep the run available for inspection.
     Stop,
     /// Run one port watcher and its loopback website in the foreground.
@@ -46,6 +64,8 @@ enum Action {
         port: String,
         #[arg(long, default_value = "127.0.0.1:0")]
         listen: String,
+        #[command(flatten)]
+        catalog: CatalogArgs,
     },
     /// Sign an actor command and submit it to a running port.
     Act {
@@ -59,7 +79,8 @@ enum Action {
         /// Operation name, such as declare, reserve or finish-lift.
         op: String,
         target: String,
-        /// Positional arguments for this operation (see docs/runtime.md).
+        /// Positional arguments for this operation (see docs/runtime.md). For arrive-foreign
+        /// they are CONTAINER CONSIGNEE DECLARATION-FILE.
         args: Vec<String>,
     },
     /// Wait up to 30 seconds for a holon to reach a stage.
@@ -129,11 +150,20 @@ fn act(
     id: Option<String>,
     op: &str,
     target: &str,
-    args: Vec<String>,
+    mut args: Vec<String>,
 ) -> Result<String> {
     for s in [actor, target, op, port] {
         name(s)?;
     }
+    // The file's bytes travel in the signed command; its path stays on this machine.
+    let databook = if op == "arrive-foreign" {
+        let file = args
+            .pop()
+            .context("arrive-foreign takes CONTAINER CONSIGNEE DECLARATION-FILE")?;
+        Some(fs::read_to_string(&file).with_context(|| format!("read {file}"))?)
+    } else {
+        None
+    };
     let id = id.unwrap_or(hex::encode(&package::secret()?[..12]));
     name(&id)?;
     let run = fs::read_to_string(dir.join(".dock-run"))?;
@@ -188,6 +218,7 @@ fn act(
             args,
             declaration,
             inventory_reference,
+            databook,
         },
     )
 }
@@ -398,9 +429,13 @@ fn main() -> Result<()> {
         command => {
             let dir = store::run_dir(&root, &run)?;
             match command {
-                Action::Start => port::start(&dir, &run),
+                Action::Start { catalog } => port::start(&dir, &run, catalog.pair()),
                 Action::Stop => port::stop(&dir),
-                Action::Serve { port, listen } => port::serve(&dir, &port, &listen),
+                Action::Serve {
+                    port,
+                    listen,
+                    catalog,
+                } => port::serve(&dir, &port, &listen, catalog.pair()),
                 Action::Act {
                     port,
                     actor,

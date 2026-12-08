@@ -183,6 +183,12 @@ impl Requirement {
         })
     }
 
+    /// The quantity in whole kilograms, when it is stated in `dock:Kilogram` and positive.
+    #[must_use]
+    pub fn kilograms(&self) -> Option<i64> {
+        (self.quantity_unit == dock("Kilogram") && self.quantity > 0).then_some(self.quantity)
+    }
+
     /// The requirement as N-Triples, for validation against a shape.
     pub(super) fn ntriples(&self) -> String {
         let node = format!("<{}>", self.node);

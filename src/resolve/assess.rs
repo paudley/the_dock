@@ -3,7 +3,7 @@
 use super::Requirement;
 use crate::guest::Guests;
 use crate::store::World;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, bail, ensure};
 use serde::Serialize;
 use std::path::Path;
 
@@ -40,22 +40,7 @@ pub fn against_container(
         "{container} is not a container"
     );
     let (low, high) = (offered.number("low_c")?, offered.number("high_c")?);
-    let ids: Vec<String> = world.index.assets.keys().cloned().collect();
-    let mut guest = None;
-    for id in ids {
-        let holon = world.load(&id)?;
-        if holon.asset().role == "crate"
-            && holon
-                .release
-                .operations
-                .iter()
-                .any(|op| op == "assess-load")
-        {
-            guest = Some(id);
-            break;
-        }
-    }
-    let guest = guest.context("no registered crate has the assess-load operation")?;
+    let guest = crate_guest(&mut world)?;
     let result = Guests::new()?.call(
         world.load(&guest)?,
         "assess-load",
@@ -72,4 +57,28 @@ pub fn against_container(
             "temperature-guarantee-mismatch"
         },
     })
+}
+
+/// The first registered crate whose release has the `assess-load` operation.
+///
+/// A requirement's own crate has no package until it is registered, so its assessment
+/// runs on the guest of an existing crate.
+///
+/// # Errors
+/// No registered crate has the operation.
+pub fn crate_guest(world: &mut World) -> Result<String> {
+    let ids: Vec<String> = world.index.assets.keys().cloned().collect();
+    for id in ids {
+        let holon = world.load(&id)?;
+        if holon.asset().role == "crate"
+            && holon
+                .release
+                .operations
+                .iter()
+                .any(|op| op == "assess-load")
+        {
+            return Ok(id);
+        }
+    }
+    bail!("no registered crate has the assess-load operation")
 }

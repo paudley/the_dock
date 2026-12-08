@@ -1,13 +1,39 @@
 """Exercise the installed dock binary and its two actual port processes."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
+import re
+import select
 import shutil
+import socket
 import subprocess
 import tempfile
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
+CATALOG = "https://the-dock.example/catalog"
+FIXTURES = ROOT / "catalog/fixtures"
+BLOCK = re.compile(r"```lua\n<!-- databook:id: {} -->\n(?:<!-- databook:.*? -->\n)+(.*?)^```$", re.M | re.S)
+
+
+def sha256(data):
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def start_catalog():
+    """Start the Python catalog host from the catalog project, as `uv run` would for a reader."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    host = subprocess.Popen(
+        ["uv", "run", "--locked", "python", "host.py", "--port", str(port)],
+        cwd=ROOT / "catalog", stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    if not select.select([host.stdout], [], [], 60)[0] or not host.stdout.readline():
+        host.wait()
+        raise RuntimeError(f"catalog host exited with {host.returncode}: {host.stderr.read()}")
+    return host, f"http://127.0.0.1:{port}"
 
 
 class Exercise:
@@ -30,9 +56,9 @@ class Exercise:
     def state(self, asset):
         return json.loads(self.dock("explain", asset))
 
-    def recreate(self):
+    def recreate(self, *start):
         self.dock("recreate", "north-sea")
-        self.dock("start")
+        self.dock("start", *start)
 
     def finish(self):
         self.dock("stop")
@@ -180,6 +206,86 @@ class Exercise:
             crate.write_bytes(package[:-1])
             self.dock(*inspect, cwd=away, succeeds=False)
 
+    def arrive(self, crate, container, file, succeeds=True):
+        return self.origin("sender-northfield", "arrive-foreign", crate, container, "market", str(file),
+                           succeeds=succeeds)
+
+    def registered(self):
+        return set(json.loads((self.root / "runs" / self.run / "index.json").read_text())["assets"])
+
+    def check_foreign_arrival(self):
+        """A foreign bacon crate absent at the start is admitted only through the catalog."""
+        host, base = start_catalog()
+        try:
+            self.run = "arrival"
+            self.recreate("--catalog", CATALOG, "--catalog-base", base)
+            fixture = FIXTURES / "bacon-crate.databook.md"
+            (self.root / "catalog").mkdir()
+            shutil.copytree(FIXTURES, self.root / "catalog/fixtures")
+            before = self.registered()
+            assert "bacon-07" not in before and "sender-northfield" in before
+
+            fahrenheit_33 = self.root / "bacon-33.databook.md"
+            fahrenheit_33.write_text(fixture.read_text().replace("dock:lowerBound 32", "dock:lowerBound 33"))
+            narrow = self.root / "bacon-narrow.databook.md"  # Celsius, so it needs no conversion.
+            narrow.write_text(fixture.read_text().replace("dock:Fahrenheit", "dock:Celsius")
+                              .replace("dock:lowerBound 32", "dock:lowerBound 2")
+                              .replace("dock:upperBound 41", "dock:upperBound 3"))
+            refusals = [
+                ("bacon-07", "box-r", FIXTURES / "bacon-crate-missing-unit.databook.md", "states no dock:temperatureUnit", "sender-northfield"),
+                ("bacon-07", "box-r", fahrenheit_33, "does not round", "sender-northfield"),
+                ("bacon-07", "box-d", fixture, "is not cold storage", "sender-northfield"),
+                ("bacon-07", "box-r", narrow, "cannot hold", "sender-northfield"),
+                ("bacon-08", "box-r", fixture, "has authority only over", "sender-northfield"),
+                ("bacon-07", "box-r", fixture, "no authority", "sender-lot-01"),
+            ]
+            for crate, container, file, message, actor in refusals:
+                failed = self.origin(actor, "arrive-foreign", crate, container, "market", str(file), succeeds=False)
+                assert message in failed, (message, failed)
+                assert self.registered() == before
+                self.dock("explain", crate, succeeds=False)
+
+            self.dock("scenario", "foreign-arrival")
+            crate = self.state("bacon-07")
+            assert self.registered() == before | {"bacon-07"}
+            arrival = crate["receipts"][0]
+            assert arrival["outcome"] == "arrive-foreign" and arrival["writer"] == "rotterdam"
+            assert arrival["request"]["command"]["actor"] == "sender-northfield"
+            assert arrival["request"]["command"]["databook"] == fixture.read_text()
+            evidence = arrival["evidence"]
+            profile = FIXTURES.parent / "profiles/temperature-fahrenheit-to-celsius-v1.databook.md"
+            block = BLOCK.format(evidence["block"]).search(profile.read_text()).group(1)
+            assert evidence["declaration-digest"] == sha256(fixture.read_bytes())
+            assert evidence["declared-requirement"] == "32..41 Fahrenheit"
+            assert evidence["normalized-requirement"] == "0..5 Celsius"
+            assert evidence["profile-version"] == "1.0.0" and evidence["profile"].endswith("/1.0.0")
+            assert evidence["profile-digest"] == sha256(profile.read_bytes())
+            assert evidence["block-digest"] == sha256(block.encode())
+            assert evidence["assess-load"] == "[0, 5, 1, 4] => 0" and evidence["offered-container"] == "box-r"
+            assert crate["state"]["databook-digest"] == evidence["declaration-digest"]
+            assert self.state("box-r")["state"]["members"] == "bacon-07"
+
+            # The same arrival under a new command ID finds the crate and writes nothing.
+            head = self.state("bacon-07")["head"]
+            self.arrive("bacon-07", "box-r", fixture)
+            assert self.state("bacon-07")["head"] == head and self.registered() == before | {"bacon-07"}
+            changed = self.arrive("bacon-07", "box-r", fahrenheit_33, succeeds=False)
+            assert "different DataBook" in changed
+
+            # Once the catalog is gone, a new foreign crate is refused and not registered.
+            host.terminate()
+            host.wait()
+            later = self.root / "bacon-09.databook.md"
+            later.write_text(fixture.read_text().replace("bacon-07", "bacon-09"))
+            gone = self.arrive("bacon-09", "box-r", later, succeeds=False)
+            assert "is unavailable at" in gone, gone
+            assert self.registered() == before | {"bacon-07"}
+            self.finish()
+        finally:
+            if host.poll() is None:
+                host.terminate()
+                host.wait()
+
     def run_all(self):
         self.dock("compile")
         self.recreate()
@@ -302,6 +408,8 @@ class Exercise:
         assert self.state("lot-02")["release"] == parts["release"]
         self.finish()
 
+        self.check_foreign_arrival()
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -315,4 +423,4 @@ if __name__ == "__main__":
             marker = exercise.root / "runs" / exercise.run / ".dock-run"
             if marker.exists():
                 exercise.dock("stop")
-    print("Verified mixed sailing, custody, museum loan, scoped disclosure, customs holds, live views, handling choices, incidents, retries and contract changes.")
+    print("Verified mixed sailing, custody, museum loan, scoped disclosure, customs holds, foreign arrivals through the catalog, live views, handling choices, incidents, retries and contract changes.")
