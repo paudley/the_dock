@@ -23,11 +23,34 @@ pub enum LuaError {
     Run(String),
 }
 
+/// The Lua version this runtime implements, as (major, minor).
+const LUA_VERSION: (u32, u32) = (5, 4);
+/// `string` functions that run a pattern matcher in C. The instruction hook cannot
+/// interrupt one, so a pathological pattern would run without bound.
+const PATTERN_FUNCTIONS: [&str; 4] = ["find", "match", "gmatch", "gsub"];
+
+/// Whether this runtime satisfies a block's `databook:runtime`, which must be `lua>=MAJOR.MINOR`
+/// with a version no newer than the one embedded here.
+pub fn satisfies(runtime: &str) -> bool {
+    let Some((major, minor)) = runtime
+        .strip_prefix("lua>=")
+        .and_then(|version| version.split_once('.'))
+    else {
+        return false;
+    };
+    match (major.parse::<u32>(), minor.parse::<u32>()) {
+        (Ok(major), Ok(minor)) => (major, minor) <= LUA_VERSION,
+        _ => false,
+    }
+}
+
 /// Load `code` as text with only `string` in scope, call the function it returns with
 /// `arguments`, and return the integers that function returns.
 ///
 /// The environment holds `string` and nothing else, so the block has no `os`, `io`,
-/// `package`, `debug`, `load` or `require`. Every call gets a fresh interpreter.
+/// `package`, `debug`, `load` or `require`. The pattern-matching functions `find`, `match`,
+/// `gmatch` and `gsub` are removed from `string`, which is also the string metatable's
+/// `__index`, so no spelling reaches them. Every call gets a fresh interpreter.
 pub fn run(code: &str, arguments: (i64, i64)) -> Result<(i64, i64, i64, i64), LuaError> {
     let lua = Lua::new_with(StdLib::STRING, LuaOptions::new())
         .map_err(|e| LuaError::Start(e.to_string()))?;
@@ -49,10 +72,15 @@ pub fn run(code: &str, arguments: (i64, i64)) -> Result<(i64, i64, i64, i64), Lu
     let environment = lua
         .create_table()
         .map_err(|e| LuaError::Start(e.to_string()))?;
-    let string: mlua::Value = lua
+    let string: mlua::Table = lua
         .globals()
         .get("string")
         .map_err(|e| LuaError::Start(e.to_string()))?;
+    for name in PATTERN_FUNCTIONS {
+        string
+            .raw_set(name, mlua::Value::Nil)
+            .map_err(|e| LuaError::Start(e.to_string()))?;
+    }
     environment
         .set("string", string)
         .map_err(|e| LuaError::Start(e.to_string()))?;
@@ -91,10 +119,52 @@ mod tests {
             "io", "os", "package", "debug", "require", "load", "dofile", "_G",
         ] {
             let message = failure(&format!("return {global}.x, 1, 1, 1"));
+            assert!(message.contains("nil value"), "{global}: {message}");
+        }
+    }
+
+    #[test]
+    fn pattern_matching_is_refused_by_name_and_returns_at_once() {
+        let backtracking = "local s = string.rep('a', 20000) .. 'b' ";
+        for (call, name) in [
+            ("string.find(s, '(a*)*$c')", "find"),
+            ("s:match('(a*)*$c')", "match"),
+            ("s:gmatch('(a*)*$c')", "gmatch"),
+            ("string.gsub(s, '(a*)*$c', '')", "gsub"),
+        ] {
+            let started = std::time::Instant::now();
+            let message = failure(&format!(
+                "{backtracking} local _ = {call} return 1, 1, 1, 1"
+            ));
             assert!(
-                message.contains("nil value") || message.contains("attempt to"),
-                "{global}: {message}"
+                message.contains("nil value") && message.contains(name),
+                "{name}: {message}"
             );
+            assert!(
+                started.elapsed().as_secs() < 5,
+                "{name} was not refused promptly"
+            );
+        }
+    }
+
+    #[test]
+    fn other_string_functions_remain() {
+        let code = "return function(low, high) return #string.rep('x', 3), string.len('ab'), ('abc'):byte(1), 1 end";
+        assert_eq!(run(code, (0, 0)).expect("runs"), (3, 2, 97, 1));
+    }
+
+    #[test]
+    fn runtime_constraint_must_be_lua_no_newer_than_the_embedded_version() {
+        assert!(satisfies("lua>=5.4") && satisfies("lua>=5.1"));
+        for refused in [
+            "luajit>=2.1",
+            "lua>=5.5",
+            "lua>=6.0",
+            "lua",
+            "lua>=five.four",
+            "",
+        ] {
+            assert!(!satisfies(refused), "{refused}");
         }
     }
 

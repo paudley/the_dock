@@ -72,7 +72,7 @@ Look for `delivery = on-time` in the current state and `deliver by repair-yard` 
 
 ## Verify the example
 
-The Python exercise runs the actual CLI and both port processes in a temporary directory. It checks signed declarations and custody, port-specific decisions, inventory disclosure, spoilage, damage, late delivery, command retries, package integrity and the effect of changing the lettuce contract. The Rust test exercises journal recovery after an interrupted append and a completed file move. [Voyage checks](tests/voyage.py) · [Recovery implementation and test](src/store.rs)
+The Python exercise runs the actual CLI and both port processes in a temporary directory. It checks signed declarations and custody, port-specific decisions, inventory disclosure, spoilage, damage, late delivery, command retries, package integrity and the effect of changing the lettuce contract. The Rust tests exercise journal recovery after an interrupted append and a completed file move, and the Lua runtime's sandbox: no ambient access, no pattern matching, and limits on instructions and memory. [Voyage checks](tests/voyage.py) · [Recovery implementation and test](src/store.rs)
 
 ```sh
 cargo test --locked --bin dock

@@ -119,8 +119,10 @@ The check fails if a digest in the catalog no longer matches its profile. After 
 2. Fetch the catalog and the storage requirement profile. Check the profile against the catalog's digest, then validate the node against the profile's shapes.
 3. Fetch each transformer profile the catalog marks approved, again checking its digest. A transform matches when its input type and `fromUnit` equal the node's explicit type and unit, its `toUnit` is Celsius, and the node conforms to its input shape.
 4. Require exactly one match. No match and two matches are separate errors.
-5. Check that the named block is a Lua block marked executable, then run it with the declared bounds. The runtime is Lua 5.4 with only `string` in scope, no `os`, `io`, `package`, `debug`, `load` or `require`. It stops after 1,000,000 instructions or 1 MiB of allocation.
+5. Check that the named block is a Lua block marked executable, then run it with the declared bounds. The runtime is Lua 5.4 with only `string` in scope, no `os`, `io`, `package`, `debug`, `load` or `require`. The block must declare a `lua>=` runtime no newer than 5.4. The pattern functions `find`, `match`, `gmatch` and `gsub` are removed, because a C pattern match cannot be interrupted by the instruction limit. The other `string` functions remain. Lua instructions are limited to 1,000,000, and the live Lua heap may not grow more than 1 MiB above the bare interpreter. Time spent inside a remaining C `string` function is not otherwise limited, but none of them backtracks.
 6. Accept the result only when both denominators are 1. Build the Celsius requirement from the declared one, so the crate, cargo, quantity and interval are unchanged, and validate it against the transformer's output shape and the storage shapes.
+
+The catalog document itself has no digest, so the Dock trusts it exactly as served. Its profiles are checked against the digests it lists, and that list is only as trustworthy as the host. Use a trusted base such as loopback.
 
 The catalog is served over plain HTTP at the configured base because the Dock carries no TLS stack. Pass the host's address as the base:
 

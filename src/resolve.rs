@@ -220,7 +220,7 @@ pub fn resolve(declaration: &str, catalog: &CatalogConfig) -> Result<Resolution,
         || !block
             .meta
             .get("runtime")
-            .is_some_and(|runtime| runtime.starts_with("lua"))
+            .is_some_and(|runtime| lua::satisfies(runtime))
     {
         return Err(ResolveError::BlockNotExecutable {
             profile: profile.entry.iri.clone(),
