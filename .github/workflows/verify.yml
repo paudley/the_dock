@@ -23,7 +23,7 @@ jobs:
         run: |
           cargo +stable fmt --check
           cargo +stable clippy --locked --bin dock -- -D warnings
-      - name: Run the host tests
+      - name: Run the dock unit tests
         run: cargo +stable test --locked --bin dock
       - name: Check the profile catalog
         run: |

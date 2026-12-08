@@ -97,10 +97,76 @@ class Exercise:
         self.dock("expect", "lot-04", "stage", "secure-stored")
         self.dock("expect", "lot-04", "customs", "held")
 
+    def open_copy(self, package, trust, seed, succeeds=True):
+        """Open a copied crate with only the package, public keys and one recipient seed."""
+        with tempfile.TemporaryDirectory() as temp:
+            away = Path(temp)
+            (away / "copy.gts").write_bytes(package)
+            (away / "trust.json").write_bytes(trust)
+            (away / "recipient.seed").write_bytes(seed)
+            out = self.dock("inventory-open", "copy.gts", "--trust", "trust.json",
+                            "--recipient-key", "recipient.seed", cwd=away, succeeds=succeeds)
+            assert {p.name for p in away.iterdir()} == {"copy.gts", "trust.json", "recipient.seed"}
+            return json.loads(out) if succeeds else out
+
+    def check_sealed_inventories(self, run, outputs):
+        index = json.loads((run / "index.json").read_text())
+        trust = (run / "trust.json").read_bytes()
+        seeds = {p.stem: p.read_bytes() for p in (run / "credentials/recipients").glob("*.seed")}
+        audience = {"lot-03": ("sender-lot-03", "merchant"), "lot-04": ("sender-lot-04", "borrowing-museum")}
+        opened = {}
+        for crate, (shipper, consignee) in audience.items():
+            package = (run / index["assets"][crate]["path"]).read_bytes()
+            readers = (shipper, consignee, "customs-rotterdam", "customs-felixstowe")
+            results = [self.open_copy(package, trust, seeds[r]) for r in readers]
+            assert all(r == results[0] for r in results), "all four recipients read the same inventory"
+            inventory = opened[crate] = results[0]
+            assert inventory["crate"] == crate and inventory["source"] == "recipient-sealed-package"
+            assert len(bytes.fromhex(inventory["commitment"])) == 32 and inventory["items"]
+            # The publisher-signed history is verifiable and the sealed segment is not described.
+            with tempfile.TemporaryDirectory() as temp:
+                away = Path(temp)
+                (away / "copy.gts").write_bytes(package)
+                (away / "trust.json").write_bytes(trust)
+                report = json.loads(self.dock("inspect", "copy.gts", "--frames", "--json",
+                                              "--trust", "trust.json", cwd=away))
+            assert report["signatures"] == "verified"
+            assert [s["kind"] for s in report["segments"]][:2] == ["release", "sealed-inventory"]
+            sealed = report["segments"][1]
+            assert {f["kind"] for f in sealed["frames"]} <= {"Keys", "Sealed", "Commit"}
+            assert all("media_type" not in f for f in sealed["frames"])
+            outputs.append(json.dumps(report).encode())
+            self.dock("verify", str(run / index["assets"][crate]["path"]))
+            # Unrelated credentials, including the other crate's consignee, open nothing.
+            others = [a for a in seeds if a not in readers]
+            for who in ("outsider", "observer", "sender-lot-01",
+                        "borrowing-museum" if crate == "lot-03" else "merchant", *others[:2]):
+                refused = self.open_copy(package, trust, seeds[who], succeeds=False)
+                assert "unavailable to this recipient credential" in refused, (who, refused)
+                assert not any(str(i["reference"]) in refused for i in inventory["items"])
+            # Modified ciphertext fails closed for the recipient and for a public reader.
+            _, sealed_frame = next((i, f) for i, f in enumerate(sealed["frames"]) if f["kind"] == "Sealed")
+            damaged = bytearray(package)
+            damaged[sealed_frame["offset"] + sealed_frame["length"] // 2] ^= 1
+            refused = self.open_copy(bytes(damaged), trust, seeds[shipper], succeeds=False)
+            assert "damaged frames" in refused and "unavailable" not in refused, refused
+            with tempfile.TemporaryDirectory() as temp:
+                away = Path(temp)
+                (away / "copy.gts").write_bytes(bytes(damaged))
+                (away / "trust.json").write_bytes(trust)
+                self.dock("inspect", "copy.gts", "--trust", "trust.json", cwd=away, succeeds=False)
+            # A truncated recipient credential is refused before any package is read.
+            self.open_copy(package, trust, seeds[shipper][:-1], succeeds=False)
+        # A crate without a sealed segment reports that, not an empty inventory.
+        plain = (run / index["assets"]["lot-01"]["path"]).read_bytes()
+        assert "carries no recipient-sealed inventory" in self.open_copy(plain, trust, seeds["merchant"], succeeds=False)
+        return opened
+
     def check_audiences(self):
         self.dock("scenario", "insider-disclosure")
         self.origin("outsider", "request-inventory", "lot-03")
         self.dock("expect", "outsider", "last-inventory-request", "inventory-access-denied")
+        # A signed disclosure lets one observer outside the sealed audience read the workstation original.
         owner = json.loads(self.dock("source-inventory", "lot-03", "--as", "sender-lot-03"))
         assert owner == json.loads(self.dock("source-inventory", "lot-03", "--as", "observer"))
         assert owner["total_value_minor"] == 46000000
@@ -123,21 +189,32 @@ class Exercise:
         assert crate["handling"]["customs"] == "held"
 
         run = self.root / "runs" / self.run
-        views = [json.dumps(data).encode() for data in (public, private, self.state("lot-03"))]
+        outputs = [json.dumps(data).encode() for data in (public, private, self.state("lot-03"))]
+        opened = self.check_sealed_inventories(run, outputs)
         public_files = [run / "index.json", *(run / "locations").rglob("*")]
-        output = views + [f.read_bytes() for f in public_files if f.is_file()]
-        for item in owner["items"]:
-            for field in ("description", "reference", "unit_value_minor"):
-                assert all(str(item[field]).encode() not in b for b in output)
-        assert all(b'unit_value_minor' not in b and b'"quantity"' not in b for b in output)
+        outputs += [f.read_bytes() for f in public_files if f.is_file()]
+        outputs.append(self.dock("explain", "lot-04").encode())
+        assert opened["lot-03"]["total_value_minor"] == 46000000
+        assert opened["lot-03"]["declared"] and not opened["lot-04"]["declared"]
+        assert opened["lot-03"]["items"] == owner["items"]
+        for inventory in opened.values():
+            for item in inventory["items"]:
+                for field in ("description", "reference", "unit_value_minor"):
+                    assert all(str(item[field]).encode() not in b for b in outputs), field
+        assert all(b'unit_value_minor' not in b and b'"quantity"' not in b for b in outputs)
 
         original = run / "workstations/sender-lot-03/originals/lot-03.json"
         changed = json.loads(original.read_text())
         changed["contents"]["items"][0]["quantity"] += 1
         original.write_text(json.dumps(changed))
         assert "differs from signed declaration" in self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
+        # A declaration over a changed workstation original no longer matches the sealed original.
         self.origin("sender-lot-03", "declare", "lot-03", "merchant")
         self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
+        package = (run / json.loads((run / "index.json").read_text())["assets"]["lot-03"]["path"]).read_bytes()
+        seed = (run / "credentials/recipients/merchant.seed").read_bytes()
+        refused = self.open_copy(package, (run / "trust.json").read_bytes(), seed, succeeds=False)
+        assert "differs from the signed declaration" in refused
 
     def check_inspector(self, package, trust, parts):
         # Only these two portable inputs are available in this directory.
@@ -155,6 +232,7 @@ class Exercise:
             assert report["release"]["asset"]["id"] == "lot-02"
             assert report["head"] == parts["head"] and report["state"] == parts["state"]
             release, *history = report["segments"]
+            assert [release["kind"], *{s["kind"] for s in history}] == ["release", "receipt"]
             assert release["receipt"] is None and release["head"] == parts["release"]
             assert [f["media_type"] for f in release["frames"] if f["kind"] == "Blob"] == [
                 "application/vnd.dock.release+json", "application/wasm", "text/turtle"]
@@ -224,12 +302,13 @@ class Exercise:
         self.recreate()
         self.dock("scenario", "missed-repair")
         assert self.state("lot-02")["state"]["delivery"] == "late"
+        self.dock("scenario", "inventory-audience")
         self.finish()
 
         self.run = "inspect"
         self.recreate()
         blocked = self.dock("scenario", "jewellery", succeeds=False)
-        assert "missing GTS v2 P8" in blocked
+        assert "does not yet open the recipient-sealed inventory" in blocked
         self.dock("expect", "lot-03", "stage", "received")
         self.dock("scenario", "secure-handling")
         art = self.state("lot-04")
@@ -315,4 +394,4 @@ if __name__ == "__main__":
             marker = exercise.root / "runs" / exercise.run / ".dock-run"
             if marker.exists():
                 exercise.dock("stop")
-    print("Verified mixed sailing, custody, museum loan, scoped disclosure, customs holds, live views, handling choices, incidents, retries and contract changes.")
+    print("Verified mixed sailing, custody, museum loan, scoped disclosure, four-recipient sealed inventories, customs holds, live views, handling choices, incidents, retries and contract changes.")

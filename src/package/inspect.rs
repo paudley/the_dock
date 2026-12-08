@@ -5,7 +5,7 @@ use purrdf_gts::v2::FrameType;
 use serde::Serialize;
 use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
-fn read_file(path: &Path) -> Result<Vec<u8>> {
+pub fn read_file(path: &Path) -> Result<Vec<u8>> {
     let meta = fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
     ensure!(
         meta.is_file(),
@@ -43,7 +43,10 @@ struct Segment<'a> {
     segment: u64,
     head: String,
     frame_count: usize,
-    // The first segment carries the release. Later segments carry one receipt each.
+    // The first segment carries the release. An optional second segment carries the
+    // recipient-sealed inventory, which is never decoded here. Later segments carry
+    // one receipt each.
+    kind: &'static str,
     receipt: Option<&'a Receipt>,
     #[serde(skip_serializing_if = "Option::is_none")]
     frames: Option<Vec<Frame<'a>>>,
@@ -67,12 +70,14 @@ pub fn show(path: &Path, trust_path: Option<&Path>, frames: bool, json: bool) ->
                 .with_context(|| format!("reading public keys from {}", p.display()))
         })
         .transpose()?;
-    let (h, graph) =
-        decode(&bytes, trust.as_ref()).with_context(|| format!("inspecting {}", path.display()))?;
+    let (h, graph) = decode(&bytes, trust.as_ref(), None)
+        .with_context(|| format!("inspecting {}", path.display()))?;
     let mut blobs = graph.blobs.iter();
-    let receipts = std::iter::once(None).chain(h.history.iter().map(Some));
+    let receipts = std::iter::once(("release", None))
+        .chain(h.sealed.then_some(("sealed-inventory", None)))
+        .chain(h.history.iter().map(|r| ("receipt", Some(r))));
     let mut segments = Vec::new();
-    for ((s, group), receipt) in graph
+    for ((s, group), (kind, receipt)) in graph
         .segment_authentication
         .iter()
         .zip(graph.frame_wire.chunk_by(|a, b| a.segment == b.segment))
@@ -110,6 +115,7 @@ pub fn show(path: &Path, trust_path: Option<&Path>, frames: bool, json: bool) ->
             segment: s.segment,
             head: hex::encode(s.head),
             frame_count: group.len(),
+            kind,
             receipt,
             frames: details,
         });
@@ -165,8 +171,13 @@ impl Report<'_> {
                     s.frame_count
                 );
             } else {
+                let what = if s.kind == "release" {
+                    "release"
+                } else {
+                    "recipient-sealed inventory"
+                };
                 println!(
-                    "  {}  release by publisher  [{} frames]",
+                    "  {}  {what} by publisher  [{} frames]",
                     s.segment, s.frame_count
                 );
             }

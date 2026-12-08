@@ -5,7 +5,6 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use fs2::FileExt;
-use purrdf_ed25519::SigningKey;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -49,7 +48,7 @@ pub fn compile(root: &Path) -> Result<()> {
     let _lock = lock(&build)?;
     let publisher = build.join("publisher.key");
     if !publisher.exists() {
-        save(&publisher, &package::secret()?)?;
+        save(&publisher, &package::signing_seeds()?)?;
     }
     let key = package::key(&publisher)?;
     let assets: Vec<Asset> = json(&root.join("templates/north-sea.json"))?;
@@ -123,21 +122,28 @@ pub fn recreate(root: &Path, run: &str) -> Result<()> {
     let temp = tempfile::tempdir_in(&base)?;
     let dir = temp.path();
     let mut trust = Trust::new();
-    trust.insert(
-        "publisher".into(),
-        package::key(&build.join("publisher.key"))?
-            .verifying_key()
-            .to_bytes(),
-    );
+    let publisher = package::key(&build.join("publisher.key"))?;
+    trust.insert("publisher".into(), publisher.public());
     let mut assets = BTreeMap::new();
     let run_id = hex::encode(package::secret()?);
+    // Recipient credentials open sealed inventories. They are never signing keys.
+    let seeds = ids
+        .iter()
+        .map(|id| Ok((id.clone(), package::secret()?)))
+        .collect::<Result<BTreeMap<_, _>>>()?;
     for id in ids {
         name(&id)?;
-        let file = fs::read(release.join(format!("{id}.gts")))?;
+        let mut file = fs::read(release.join(format!("{id}.gts")))?;
         let h = package::read(&file, &trust)?;
         ensure!(h.asset().id == id, "template identity mismatch");
         if crate::inventory::restricted(h.asset()) {
-            crate::inventory::instantiate(&release, dir, &run_id, &h)?;
+            file.extend(crate::inventory::instantiate(
+                &release, dir, &run_id, &h, &seeds, &publisher,
+            )?);
+            ensure!(
+                package::read(&file, &trust)?.head == h.head,
+                "sealed inventory moved the release head"
+            );
         }
         let path = PathBuf::from(format!(
             "locations/{}/dock/{}/{id}.gts",
@@ -157,9 +163,14 @@ pub fn recreate(root: &Path, run: &str) -> Result<()> {
                 head: h.head,
             },
         );
-        let secret = package::secret()?;
-        let public = SigningKey::from_bytes(&secret).verifying_key().to_bytes();
+        let secret = package::signing_seeds()?;
+        let public = package::Key::from_seeds(&secret)?.public();
         save(&dir.join("credentials").join(format!("{id}.key")), &secret)?;
+        save(
+            &dir.join("credentials/recipients")
+                .join(format!("{id}.seed")),
+            &seeds[&id],
+        )?;
         save(
             &dir.join("credentials").join(format!("{id}.token")),
             hex::encode(package::secret()?).as_bytes(),
@@ -250,7 +261,7 @@ impl World {
         }
         Ok(&self.holons[id])
     }
-    pub fn signer(&self, id: &str) -> Result<SigningKey> {
+    pub fn signer(&self, id: &str) -> Result<package::Key> {
         package::key(
             &self
                 .dir

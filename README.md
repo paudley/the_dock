@@ -40,7 +40,7 @@ dock explain lot-03 --decision clear-export --run lesson
 | Jewellery · `lot-03` | Secure custody and private inventory inspection | Rotterdam’s secure bay. The customs receipt records `customs-hold`. |
 | Museum art · `lot-04` | Upright handling, secure custody, a signed loan and private inspection | Rotterdam receiving. The borrower signed for the loan, the dock holds custody and customs holds the shipment. |
 
-The public websites show movements, stages and conditions. To see why the jewellery stayed, run `dock token customs-rotterdam --run lesson` and paste the token into the **Rotterdam** site. The hold identifies the missing recipient-sealed inventory. Item descriptions and valuations stay at the shipper’s workstation in this version. The two ports use fictional rulebooks. [Inventory access and encryption work](docs/inventories.md)
+The public websites show movements, stages and conditions. To see why the jewellery stayed, run `dock token customs-rotterdam --run lesson` and paste the token into the **Rotterdam** site. The hold records that customs does not yet open the recipient-sealed inventory. Each restricted crate carries that inventory in its own file for the shipper, the named consignee and both customs agents, and a public reader sees no item descriptions or valuations. The two ports use fictional rulebooks. [Inventory access and encryption work](docs/inventories.md)
 
 Stop the servers when you finish. The signed files remain readable with `explain`. Use `wipe` only when you want to delete that run and its credentials.
 
@@ -72,7 +72,7 @@ Look for `delivery = on-time` in the current state and `deliver by repair-yard` 
 
 ## Verify the example
 
-The Python exercise runs the actual CLI and both port processes in a temporary directory. It checks signed declarations and custody, port-specific decisions, inventory disclosure, spoilage, damage, late delivery, command retries, package integrity and the effect of changing the lettuce contract. The Rust tests exercise journal recovery after an interrupted append and a completed file move, and the Lua runtime's sandbox: no ambient access, no pattern matching, and limits on instructions and memory. [Voyage checks](tests/voyage.py) · [Recovery implementation and test](src/store.rs)
+The Python exercise runs the actual CLI and both port processes in a temporary directory. It checks signed declarations and custody, port-specific decisions, scoped disclosure, sealed-inventory opening by four recipients and refusals for others, spoilage, damage, late delivery, command retries, package integrity and the effect of changing the lettuce contract. The Rust unit tests exercise journal recovery after an interrupted append and a completed file move, and the sealed inventory’s authenticated empty opening against unavailable evidence. The Lua sandbox has no ambient libraries, pattern matching or loader functions, and limits instructions and memory. [Voyage checks](tests/voyage.py) · [Recovery test](src/store.rs) · [Sealed inventory test](src/inventory.rs) · [Lua sandbox](src/resolve/lua.rs)
 
 ```sh
 cargo test --locked --bin dock

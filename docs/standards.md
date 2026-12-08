@@ -27,7 +27,7 @@ The transfer in the diagram moves files through a shared voyage directory on one
 | Subject and selected release | The publisher signs the first segment. Its manifest identifies the subject, role, facts and labels. The authenticated first head identifies the release. The run supplies the trusted publisher key. |
 | Operation and interface | RDF links the subject to a named operation, its module digest, input shape and output shape. The package carries the WASM, Turtle shapes and an operation list. The host uses the manifest and its own calling convention to invoke an export. |
 | Units and argument meanings | The guest interface uses four signed 64-bit integers and returns a 32-bit decision code. The shared shapes constrain the RDF structure. The role-specific guest and host code supply the argument order and meanings, such as °C or kilograms. |
-| Authority to act | The embedded command bears the actor’s Ed25519 signature. The run supplies trusted actor keys. The host checks actor, port, role or assignment and stage for the requested action. Listing an operation makes it discoverable. Exercising it requires that separate authority. |
+| Authority to act | The embedded command bears the actor’s composite ML-DSA-65 and Ed25519 signature. The run supplies trusted actor keys. The host checks actor, port, role or assignment and stage for the requested action. Listing an operation makes it discoverable. Exercising it requires that separate authority. |
 | What changed and why | A port signs each appended segment. Its receipt carries the command, subject, release, preceding head, simulated minute, policy name, outcome, evidence and field changes. An action involving several holons can leave a receipt in each one. |
 | Scope of a conclusion | The crate’s decision may cite another holon’s head. Full inspection of that other participant’s guest inputs can require its package too. The policy name is a Dock identifier. Reproducing host authorization requires the applicable host rules and trust context. |
 
@@ -58,7 +58,7 @@ These fields come from the museum crate’s export receipt in `mixed-clearance`.
   "evidence": { "loan-ready": "true" },
   "changes": {
     "customs": "held",
-    "hold-reason": "missing GTS v2 P8 recipient-sealed inventory"
+    "hold-reason": "customs does not yet open the recipient-sealed inventory"
   }
 }
 ```
@@ -73,6 +73,6 @@ Read it as two claims. The host found the loan paperwork in place. The customs d
 | What does a valid signature establish when two reports disagree? | Run the signed weight discrepancy. | Both signed values remain available, the destination identifies its weighing and records a hold. [Workshop](workshop.md#whose-weight-does-the-signature-establish) |
 | Can an implementation distinguish missing evidence from a failed condition? | Run the sensor-gap exercise and the powered-down reefer with its sensor working. | The gap leaves the condition unresolved. The measured 60-minute exposure breaches the 45-minute limit. [Scenario exercise](../scenarios/README.md#write-a-scenario) |
 | Does changing a contract change only the releases that depend on it? | Raise the lettuce allowance and repeat the same incident. | Compare the two lettuce releases and the unchanged parts release, then compare the two exposure decisions. [Contract experiment](workshop.md#what-changes-when-one-requirement-changes) |
-| Can four named readers open the same protected material while others verify the public history? | Today, reproduce the hold and compare the observer and consignee request receipts. | Full encrypted-carriage acceptance still needs independent recipient openings, public-history verification and wrong-key and tamper cases. [Inventory evidence](inventories.md) |
+| Can four named readers open the same protected material while others verify the public history? | Run `dock inventory-open` on one copied restricted crate as its shipper, consignee and each customs agent, then run `dock inspect --trust` on it. | All four openings return the same inventory and commitment. A reader with only public keys verifies the history and sees no catalogue content. An unrelated key, the other crate’s consignee and altered ciphertext fail. [Inventory evidence](inventories.md) |
 
 When discussing a shared requirement, record the exact input package, trusted keys available to the reader, selected release and head, operation, expected decision and permitted disclosure. Ask which of those a second implementation could derive from the package alone. That question exposes the assumptions a shared profile would need to make explicit. [W3C SHACL Recommendation](https://www.w3.org/TR/shacl/) · [GTS release-scoped discovery and receipts](https://github.com/Blackcat-Informatics/gmeow-gts/pull/852)
