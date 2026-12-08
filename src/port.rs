@@ -314,8 +314,19 @@ fn http(
         (&Method::Post, "/session") => {
             let mut token = String::new();
             use std::io::Read;
-            req.as_reader().take(128).read_to_string(&mut token)?;
-            if tokens.contains_key(token.trim()) {
+            // A body that cannot be read as text is refused; it must not end the server.
+            if req
+                .as_reader()
+                .take(128)
+                .read_to_string(&mut token)
+                .is_err()
+            {
+                (
+                    400,
+                    "text/plain",
+                    "The sign-in request body could not be read".into(),
+                )
+            } else if tokens.contains_key(token.trim()) {
                 extra.push(header(
                     "Set-Cookie",
                     &format!(
