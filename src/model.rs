@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 pub const ORIGIN: &str = "rotterdam";
 pub const DEST: &str = "felixstowe";
 pub const SEA: &str = "at-sea";
-pub const SEAL_GAP: &str = "missing GTS v2 P8 recipient-sealed inventory";
+pub const SEAL_GAP: &str = "customs does not yet open the recipient-sealed inventory";
 
 pub fn name(s: &str) -> Result<&str> {
     ensure!(
@@ -113,6 +113,8 @@ pub struct Holon {
     pub head: String,
     pub history: Vec<Receipt>,
     pub state: BTreeMap<String, String>,
+    /// A recipient-sealed inventory segment follows the release.
+    pub sealed: bool,
 }
 impl Holon {
     pub fn asset(&self) -> &Asset {

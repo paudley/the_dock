@@ -43,7 +43,7 @@ dock explain lot-04 --decision clear-export --run talk | jq '.receipts[0] | {wri
 dock explain north-star --decision sail --run talk | jq '.receipts[0].evidence | keys'
 ```
 
-The port writer is `rotterdam`. The decision came from `customs-rotterdam`. The receipt records `loan-ready` as true and a hold for missing GTS v2 P8 recipient-sealed inventory. The manifest names the reefer, dry container, lettuce and parts. Have someone point to the two delivered crates on the Felixstowe site, then locate the two held crates in Rotterdam.
+The port writer is `rotterdam`. The decision came from `customs-rotterdam`. The receipt records `loan-ready` as true and a hold because customs does not yet open the recipient-sealed inventory. The manifest names the reefer, dry container, lettuce and parts. Have someone point to the two delivered crates on the Felixstowe site, then locate the two held crates in Rotterdam.
 
 **Minute 8–10 · Debrief.** Ask “Which signed fact would you carry forward, and which decision must the next port still make?” The next port can verify the shipper’s declaration and prior decisions on the crates that arrive. Its customs agent applies its own importer and weighing rules. The complete protected crossing is a tracked acceptance case. The current demonstration ends with two deliveries and two holds. [Standards questions](standards.md) · [Protected voyage issue](https://github.com/paudley/the_dock/issues/2)
 

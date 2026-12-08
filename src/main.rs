@@ -98,11 +98,21 @@ enum Action {
         #[arg(long)]
         decision: Option<String>,
     },
-    /// Read the shipper’s local original as its owner or a witnessed recipient.
+    /// Read the shipper’s local original as its owner or a witnessed observer.
     SourceInventory {
         target: String,
         #[arg(long = "as")]
         actor: String,
+    },
+    /// Open a copied crate's sealed inventory with one recipient credential.
+    InventoryOpen {
+        file: PathBuf,
+        /// Public trust file that verifies the package signatures.
+        #[arg(long)]
+        trust: PathBuf,
+        /// Recipient seed file, such as credentials/recipients/merchant.seed in a run.
+        #[arg(long)]
+        recipient_key: PathBuf,
     },
     /// Inspect a portable Dock GTS file from any directory.
     Inspect {
@@ -356,6 +366,18 @@ fn explain(dir: &Path, id: &str, decision: Option<&str>) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(&explanation)?);
     Ok(())
 }
+fn open_inventory(file: &Path, trust: &Path, recipient_key: &Path) -> Result<()> {
+    use package::inspect::read_file;
+    let trust = serde_json::from_slice(&read_file(trust)?)
+        .with_context(|| format!("reading public keys from {}", trust.display()))?;
+    let seed: [u8; 32] = read_file(recipient_key)?
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("invalid recipient credential length"))?;
+    let inventory = inventory::open(&read_file(file)?, &trust, &seed)
+        .with_context(|| format!("opening {}", file.display()))?;
+    println!("{}", serde_json::to_string_pretty(&inventory)?);
+    Ok(())
+}
 fn resolve_declaration(
     run: &str,
     declaration: &Path,
@@ -397,6 +419,14 @@ fn main() -> Result<()> {
     } = &cli.command
     {
         return package::inspect::show(file, trust.as_deref(), *frames, *json);
+    }
+    if let Action::InventoryOpen {
+        file,
+        trust,
+        recipient_key,
+    } = &cli.command
+    {
+        return open_inventory(file, trust, recipient_key);
     }
     if let Action::Resolve {
         declaration,
