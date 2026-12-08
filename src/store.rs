@@ -177,6 +177,11 @@ pub fn recreate(root: &Path, run: &str) -> Result<()> {
         )?;
         trust.insert(id, public);
     }
+    // The origin port publishes the release of a crate that arrives from outside the run.
+    save(
+        &dir.join("credentials/publisher.key"),
+        &fs::read(build.join("publisher.key")).context("read the publisher credential")?,
+    )?;
     for port in [ORIGIN, DEST] {
         for zone in [
             "receiving",
@@ -280,6 +285,67 @@ impl World {
             .context("missing zone")?
             .to_string_lossy()
             .into_owned())
+    }
+    /// Refuse an ID that names a credential the run already holds.
+    ///
+    /// The ID `publisher` is the release signer, and an ID that is registered or has a public
+    /// key in `trust.json` already has an identity. Registering over either would replace it.
+    /// A key or token file alone is a leftover of an unfinished registration, not an identity.
+    ///
+    /// # Errors
+    /// The ID is `publisher`, is registered, or has a trust entry.
+    pub fn ensure_unclaimed(&self, id: &str) -> Result<()> {
+        ensure!(
+            id != "publisher"
+                && !self.index.assets.contains_key(id)
+                && !self.trust.contains_key(id),
+            "{id} names an existing identity and cannot be registered"
+        );
+        Ok(())
+    }
+    /// Publish and register a new asset in the warehouse of its home port.
+    ///
+    /// The release is signed with the run's publisher credential, the asset gets its own
+    /// signing key and viewing token, and the index lists it. Any earlier key or token file for
+    /// the ID is replaced. The key, token, release file and, last, the trust entry are written
+    /// at once. The index is saved by the next [`World::commit`]. An error before the trust
+    /// write leaves only key, token or release files that a retry replaces. An error after the
+    /// trust write but before that commit leaves a trust entry without an index entry, and
+    /// retries of that ID are then refused.
+    ///
+    /// # Errors
+    /// The ID is not unclaimed (see [`World::ensure_unclaimed`]) or a write fails.
+    pub fn register(
+        &mut self,
+        asset: Asset,
+        wasm: &[u8],
+        shapes: &str,
+        operations: Vec<String>,
+    ) -> Result<()> {
+        let id = name(&asset.id)?.to_owned();
+        self.ensure_unclaimed(&id)?;
+        let path = place(&asset.home, "warehouse", &id);
+        let bytes = package::release(asset, wasm, shapes, operations, &self.signer("publisher")?)?;
+        let head = package::read(&bytes, &self.trust)?.head;
+        let credentials = self.dir.join("credentials");
+        let key_path = credentials.join(format!("{id}.key"));
+        let seeds = package::signing_seeds()?;
+        save(&key_path, &seeds)?;
+        let signing = package::Key::from_seeds(&seeds)?;
+        let token_path = credentials.join(format!("{id}.token"));
+        save(&token_path, hex::encode(package::secret()?).as_bytes())?;
+        self.trust.insert(id.clone(), signing.public());
+        save(&self.dir.join(&path), &bytes)?;
+        save_json(&self.dir.join("trust.json"), &self.trust)?;
+        self.index.assets.insert(
+            id,
+            Entry {
+                path,
+                digest: digest(&bytes),
+                head,
+            },
+        );
+        Ok(())
     }
     pub fn commit(
         &mut self,

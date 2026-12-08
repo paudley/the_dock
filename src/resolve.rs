@@ -13,8 +13,9 @@ mod databook;
 mod lua;
 mod rdf;
 
-pub use assess::against_container;
+pub use assess::{against_container, crate_guest};
 pub use catalog::CatalogConfig;
+pub use databook::sha256;
 pub use rdf::Requirement;
 
 use catalog::Profile;
@@ -98,6 +99,8 @@ pub struct Conversion {
 /// A declaration normalized for the Dock's assessment.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Resolution {
+    /// The `id` in the declaration DataBook's header.
+    pub declaration: String,
     /// The requirement as the shipper declared it.
     pub declared: Requirement,
     /// The requirement in whole degrees Celsius.
@@ -117,6 +120,41 @@ struct Transform {
     implementation: String,
 }
 
+/// A declaration DataBook read far enough to name its crate, before any catalog is consulted.
+pub struct Declared {
+    id: String,
+    graph: Graph,
+    requirement: Requirement,
+}
+
+impl Declared {
+    /// Read the declaration DataBook `text` and its one storage requirement.
+    ///
+    /// # Errors
+    /// [`ResolveError::Declaration`] when the DataBook, its `requirement` Turtle block or the
+    /// requirement node cannot be read, and [`ResolveError::MissingUnit`] when the requirement
+    /// states no temperature unit.
+    pub fn parse(text: &str) -> Result<Self, ResolveError> {
+        let invalid = |reason: String| ResolveError::Declaration { reason };
+        let book = databook::DataBook::parse(text).map_err(invalid)?;
+        let id = book.field("id").map_err(invalid)?.to_owned();
+        let turtle = book.block("requirement", "turtle").map_err(invalid)?;
+        let graph = Graph::from_turtle(&turtle.code).map_err(invalid)?;
+        let requirement = Requirement::from_graph(&graph)?;
+        Ok(Self {
+            id,
+            graph,
+            requirement,
+        })
+    }
+
+    /// The requirement as the shipper declared it.
+    #[must_use]
+    pub fn requirement(&self) -> &Requirement {
+        &self.requirement
+    }
+}
+
 /// Normalize the DataBook `declaration` into Celsius, using `catalog` when it must convert.
 ///
 /// # Errors
@@ -125,13 +163,25 @@ struct Transform {
 /// than one, a block that is not executable Lua or exceeds its limits, and a converted
 /// bound that is not a whole degree.
 pub fn resolve(declaration: &str, catalog: &CatalogConfig) -> Result<Resolution, ResolveError> {
-    let invalid = |reason: String| ResolveError::Declaration { reason };
-    let book = databook::DataBook::parse(declaration).map_err(invalid)?;
-    let turtle = book.block("requirement", "turtle").map_err(invalid)?;
-    let graph = Graph::from_turtle(&turtle.code).map_err(invalid)?;
-    let declared = Requirement::from_graph(&graph)?;
+    resolve_declared(Declared::parse(declaration)?, catalog)
+}
+
+/// [`resolve`] for a declaration that [`Declared::parse`] has already read.
+///
+/// # Errors
+/// The same failures as [`resolve`], other than those of reading the declaration.
+pub fn resolve_declared(
+    declared: Declared,
+    catalog: &CatalogConfig,
+) -> Result<Resolution, ResolveError> {
+    let Declared {
+        id: declaration,
+        graph,
+        requirement: declared,
+    } = declared;
     if declared.temperature_unit == CELSIUS {
         return Ok(Resolution {
+            declaration,
             requirement: declared.clone(),
             declared,
             conversion: None,
@@ -265,6 +315,7 @@ pub fn resolve(declaration: &str, catalog: &CatalogConfig) -> Result<Resolution,
         block_digest: block.digest(),
     };
     Ok(Resolution {
+        declaration,
         declared,
         requirement,
         conversion: Some(conversion),

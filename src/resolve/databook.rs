@@ -27,7 +27,7 @@ pub(super) struct DataBook {
 }
 
 /// `sha256:` followed by the lowercase hexadecimal SHA-256 of `bytes`.
-pub(super) fn sha256(bytes: &[u8]) -> String {
+pub fn sha256(bytes: &[u8]) -> String {
     format!("sha256:{}", hex::encode(Sha256::digest(bytes)))
 }
 
