@@ -5,4 +5,4 @@ act --port rotterdam --as sender-lot-03 disclose-source lot-03 observer
 act --port rotterdam --as observer request-inventory lot-03
 expect observer last-inventory-request inventory-access-denied
 act --port rotterdam --as customs-rotterdam clear-export lot-03
-expect lot-03 customs held
+expect lot-03 customs export-cleared

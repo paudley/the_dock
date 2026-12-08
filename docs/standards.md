@@ -48,7 +48,7 @@ On the first record, read `request.command.actor`, `writer`, `policy`, `release`
 
 ### A receipt you can read on paper
 
-These fields come from the museum crate’s export receipt in `mixed-clearance`. The complete receipt also carries the signed request, the release and preceding head, and the inventory and declaration references. Those references vary by run.
+These fields come from the museum crate’s export receipt in `mixed-clearance`. The borrower never accepted the loan. The complete receipt also carries the signed request, the release and preceding head, and the inventory and declaration references. Those references vary by run.
 
 ```json
 {
@@ -56,15 +56,19 @@ These fields come from the museum crate’s export receipt in `mixed-clearance`.
   "writer": "rotterdam",
   "policy": "rotterdam-export-v1",
   "outcome": "customs-hold",
-  "evidence": { "loan-ready": "true" },
+  "evidence": {
+    "inventory-check": "bound",
+    "inventory-recipient": "customs-rotterdam",
+    "loan-ready": "false"
+  },
   "changes": {
     "customs": "held",
-    "hold-reason": "customs does not yet open the recipient-sealed inventory"
+    "hold-reason": "customs holds the crate because the loan paperwork does not cover the declared inventory"
   }
 }
 ```
 
-Read it as two claims. The host found the loan paperwork in place. The customs decision still changed the crate’s customs status to held. A third question, whether anyone has confirmed damage to the art, needs different evidence. To recover the actor’s signature and the rest of the chain, inspect the full receipt with `dock explain lot-04 --decision clear-export --run lesson`. Copying these JSON fields into meeting notes preserves the explanation. Verifying the signature requires the signed package and the trust inputs.
+Read it as two claims. Customs opened the inventory with its own credential and found that it matches the declaration. The loan paperwork lacks the borrower’s acceptance, so the customs decision changed the crate’s customs status to held. A third question, whether anyone has confirmed damage to the art, needs different evidence. To recover the actor’s signature and the rest of the chain, inspect the full receipt with `dock explain lot-04 --decision clear-export --run lesson`. Copying these JSON fields into meeting notes preserves the explanation. Verifying the signature requires the signed package and the trust inputs.
 
 ## Cases to put on a standards agenda
 

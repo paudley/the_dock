@@ -6,3 +6,6 @@ include pack lot-04 box-a
 include crossing
 act --port felixstowe --as borrowing-museum inspect lot-04 damaged
 include secure-import lot-04 borrowing-museum hand-art-to-port hand-art-to-museum
+expect lot-04 customs released
+expect lot-04 condition damaged
+expect lot-04 stage delivered

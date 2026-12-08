@@ -12,7 +12,13 @@
     (i32.or (i64.eqz (local.get $importer_matches))
             (i32.and (i64.ne (local.get $has_weighing) (i64.const 0))
                      (i64.ne (local.get $declared_kg) (local.get $weighed_kg)))))
-  (func (export "inspect-inventory") (param $required i64) (param $opened i64) (param $loan_ready i64) (param i64) (result i32)
-    (i32.or (i64.lt_s (local.get $opened) (local.get $required))
-            (i64.eqz (local.get $loan_ready))))
+
+  ;; A restricted crate clears only when this station opened its sealed inventory, the opened
+  ;; inventory matches the signed declaration and any loan paperwork covers that revision.
+  (func (export "inspect-inventory")
+    (param $required i64) (param $opened i64) (param $loan_ready i64) (param $bound i64) (result i32)
+    (i32.or
+      (i32.or (i64.lt_s (local.get $opened) (local.get $required))
+              (i64.eqz (local.get $bound)))
+      (i64.eqz (local.get $loan_ready))))
 )

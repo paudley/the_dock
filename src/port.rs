@@ -176,7 +176,21 @@ fn queued(
         {
             continue;
         }
-        if w.load(id)?.field("stage") != "dispatched" {
+        // A damaged crate in receiving is recorded as this port's reply; it must not end the server.
+        let holon = match w.load(id) {
+            Ok(holon) => holon,
+            Err(e) => {
+                package::save_json(
+                    &loc.join("replies").join(format!("receive-{id}")),
+                    &Reply {
+                        ok: false,
+                        message: format!("{e:#}"),
+                    },
+                )?;
+                continue;
+            }
+        };
+        if holon.field("stage") != "dispatched" {
             continue;
         }
         let c = Command {
@@ -192,7 +206,16 @@ fn queued(
             databook: None,
         };
         let req = package::sign(c, &w.signer(port)?)?;
-        simulation::execute(&mut w, guests, catalog, &req)?;
+        // A refused receive is recorded as this port's reply; it must not end the server.
+        if let Err(e) = simulation::execute(&mut w, guests, catalog, &req) {
+            package::save_json(
+                &loc.join("replies").join(format!("receive-{id}")),
+                &Reply {
+                    ok: false,
+                    message: format!("{e:#}"),
+                },
+            )?;
+        }
     }
     Ok(())
 }
@@ -319,18 +342,28 @@ fn http(
             let _guard = store::lock(dir)?;
             let mut w = World::open(dir)?;
             let version = w.index.done.len();
-            if cache.get(viewer).is_none_or(|(rev, _)| *rev != version) {
-                cache.insert(viewer.into(), (version, view(&mut w, loc, viewer)?));
-            }
-            let data = serde_json::to_string(&cache[viewer].1)?;
-            if path == "/events" {
-                (
-                    200,
-                    "text/event-stream",
-                    format!("retry: 800\nid: {version}\ndata: {data}\n\n"),
-                )
+            let rendered = if cache.get(viewer).is_none_or(|(rev, _)| *rev != version) {
+                // A view that cannot be built is reported to the reader; the port keeps serving.
+                view(&mut w, loc, viewer).map(|document| {
+                    cache.insert(viewer.into(), (version, document));
+                })
             } else {
-                (200, "application/json", data)
+                Ok(())
+            };
+            match rendered {
+                Err(e) => (500, "text/plain", format!("{e:#}")),
+                Ok(()) => {
+                    let data = serde_json::to_string(&cache[viewer].1)?;
+                    if path == "/events" {
+                        (
+                            200,
+                            "text/event-stream",
+                            format!("retry: 800\nid: {version}\ndata: {data}\n\n"),
+                        )
+                    } else {
+                        (200, "application/json", data)
+                    }
+                }
             }
         }
         _ => (404, "text/plain", "Unknown resource".into()),

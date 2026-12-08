@@ -7,3 +7,7 @@ include secure-import lot-03 merchant hand-jewellery-to-port hand-jewellery-to-m
 include secure-import lot-04 borrowing-museum hand-art-to-port hand-art-to-museum
 include import lot-01 market
 include import lot-02 repair-yard
+expect lot-01 stage delivered
+expect lot-02 stage delivered
+expect lot-03 stage delivered
+expect lot-04 stage delivered

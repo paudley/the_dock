@@ -274,6 +274,36 @@ impl World {
                 .join(format!("{}.key", name(id)?)),
         )
     }
+    /// A registered package's bytes, checked against the index digest.
+    pub fn package_bytes(&self, id: &str) -> Result<Vec<u8>> {
+        let e = self
+            .index
+            .assets
+            .get(id)
+            .with_context(|| format!("unknown holon {id}"))?;
+        let bytes =
+            fs::read(self.dir.join(&e.path)).with_context(|| e.path.display().to_string())?;
+        ensure!(
+            digest(&bytes) == e.digest,
+            "unexpected file contents for {id}"
+        );
+        Ok(bytes)
+    }
+    /// An actor's own recipient credential, or `None` when the run holds none for it.
+    pub fn recipient_seed(&self, actor: &str) -> Result<Option<[u8; 32]>> {
+        let path = self
+            .dir
+            .join("credentials/recipients")
+            .join(format!("{}.seed", name(actor)?));
+        match fs::read(&path) {
+            Ok(bytes) => bytes
+                .try_into()
+                .map(Some)
+                .map_err(|_| anyhow::anyhow!("invalid recipient credential {}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| path.display().to_string()),
+        }
+    }
     pub fn zone(&self, id: &str) -> Result<String> {
         Ok(self
             .index

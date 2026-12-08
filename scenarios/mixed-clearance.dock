@@ -1,15 +1,11 @@
-include secure-tender lot-03 sender-lot-03 merchant hand-jewellery-to-dock
-act --port rotterdam --as customs-rotterdam clear-export lot-03
-expect lot-03 customs held
-act --port rotterdam --as rotterdam reserve lot-03
-act --port rotterdam --as crew-rotterdam-2 start-lift lot-03 crane-rotterdam-2 crew-rotterdam-2
-act --port rotterdam --as crew-rotterdam-2 finish-lift lot-03
-expect lot-03 stage secure-stored
-include secure-tender lot-04 sender-lot-04 borrowing-museum hand-art-to-dock
-include museum-loan
-act --port rotterdam --as customs-rotterdam clear-export lot-04
-expect lot-04 customs held
-expect lot-04 stage received
+# Customs clears the jewellery, which sails with the lettuce and parts. The art crate stays
+# in Rotterdam because its loan paperwork is incomplete.
+include out-jewellery
+include hold-loan
 include ordinary-sailing
+include secure-import lot-03 merchant hand-jewellery-to-port hand-jewellery-to-merchant
 expect lot-01 stage delivered
 expect lot-02 stage delivered
+expect lot-03 stage delivered
+expect lot-04 stage received
+expect lot-04 customs held

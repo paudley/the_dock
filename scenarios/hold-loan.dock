@@ -1,0 +1,7 @@
+# The lender authorizes the loan but the borrower never accepts it. Customs opens the
+# inventory and holds the crate because the paperwork does not cover the declared revision.
+include secure-tender lot-04 sender-lot-04 borrowing-museum hand-art-to-dock
+act --port rotterdam --as sender-lot-04 --id loan-to-borrower authorize-loan lot-04
+act --port rotterdam --as customs-rotterdam clear-export lot-04
+expect lot-04 customs held
+expect lot-04 stage received

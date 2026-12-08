@@ -1,3 +1,5 @@
 include out-jewellery
 include crossing
 include secure-import lot-03 merchant hand-jewellery-to-port hand-jewellery-to-merchant
+expect lot-03 customs released
+expect lot-03 stage delivered

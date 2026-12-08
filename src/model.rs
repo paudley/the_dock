@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 pub const ORIGIN: &str = "rotterdam";
 pub const DEST: &str = "felixstowe";
 pub const SEA: &str = "at-sea";
-pub const SEAL_GAP: &str = "customs does not yet open the recipient-sealed inventory";
+pub const LOAN_GAP: &str =
+    "customs holds the crate because the loan paperwork does not cover the declared inventory";
+pub const POLICY_GAP: &str =
+    "customs holds the crate because its policy refused the inventory evidence";
 
 pub fn name(s: &str) -> Result<&str> {
     ensure!(
