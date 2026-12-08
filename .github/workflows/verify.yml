@@ -25,6 +25,11 @@ jobs:
           cargo +stable clippy --locked --bin dock -- -D warnings
       - name: Exercise journal recovery
         run: cargo +stable test --locked --bin dock recovery_finishes
+      - name: Check the profile catalog
+        run: |
+          pipx install uv==0.11.28
+          cd catalog
+          uv run --locked check.py
       - name: Run both ports and the scenario checks
         run: |
           cargo +stable build --locked --bin dock

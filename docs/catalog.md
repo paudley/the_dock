@@ -1,0 +1,102 @@
+# Profile catalog
+
+A shipper outside the Dock sends a crate of bacon with a DataBook that asks for 32–41 °F. The Dock works in whole degrees Celsius. Before it can ask whether its cold storage fits, it needs to read the shipper's declaration the way the shipper meant it and convert the range without changing its meaning. The catalog is the Dock's answer to the first half of that problem: where to find the profile that explains the declaration and the transformer that converts it, and how to be sure it found the same ones later.
+
+The catalog, both profiles and the fixtures are DataBooks, which are Markdown documents with a YAML header and addressable blocks for shapes, data and code. [Kurt Cagle’s DataBook format reference](https://github.com/kurtcagle/databook/blob/27d014a5e69c3ccbde0a59fb5efc1feea86e7478/SPEC.md) supplies the conventions. The names, shapes and entries are proposals for this example. They are not a group specification. Every shipper, crate and quantity is fictional.
+
+## Who does what
+
+The example keeps four roles apart. Each answers a different question, and none of them can answer another's.
+
+| Role | Question it answers | What it does not decide |
+|---|---|---|
+| Shipper | What does this crate need? | Whether a dock can meet the need, or which converter a dock trusts. |
+| Profile publisher | What do these terms mean, and what does this conversion keep? | Whether any crate is accepted. A catalog entry marked approved says the publisher offers the transformer. A host applies its own policy. |
+| Catalog service | Which bytes belong to this IRI and version? | Which transformer applies, whether to run it or whether to admit a crate. |
+| Receiving dock | Does this declaration match a profile, did the conversion hold, and can its storage meet the result? | What the shipper meant beyond what the profile captured. |
+
+The catalog service belongs with the publisher's side of that table. The receiving dock fetches from it as one more outside party and keeps the selection, execution and admission decisions for itself. The repository holds all four roles so a reader can follow one exchange end to end. A deployment could place each role under a different organization without changing the documents. The service and the Dock's use of the catalog are still to be built.
+
+## What the exercise tests
+
+The example is also a way to find where a draft DataBook, catalog or receipt convention fails when a real host has to use it. The formats are different on purpose. GTS carries signed, replayable history in a binary package. A DataBook is a document a person reads, with addressable blocks. A normative specification that covers both, and possibly OKF alongside them, has to say what crosses between them. The completed example will have a DataBook declaration arrive at the Dock and a signed GTS receipt answer it. It does not exercise OKF.
+
+### Exercised by the files
+
+| Question | How the files put it |
+|---|---|
+| Is a unit part of a value? | A bound with no unit fails the shapes, and the conversion contract has no input it could guess from. |
+| Where does exactness live? | The Lua block returns reduced fractions. A result such as 5/9 °C stays visible, and the output shape accepts only whole degrees. |
+| What identifies a profile? | The catalog entry lists the version and the SHA-256 of the document bytes. |
+| What does a runnable block need to declare? | The block carries `databook:executable: true` and a `databook:runtime`, and the check refuses a block without both. |
+| What does "approved" mean? | A catalog entry can say a version is approved. Beyond the selection condition in the transformer profile, the files do not say what a host must do with that. |
+
+### Left for the Dock's use of the catalog
+
+These questions need a host that fetches the catalog and writes a receipt. The files do not answer them yet.
+
+| Question | What the later work must settle |
+|---|---|
+| How does an identifier become a location? | The namespace IRIs name the documents. A host needs a defined mapping to wherever it can fetch them. |
+| What identifies the code that ran? | The profile digest covers the document. A separate block digest covers the text that ran. A receipt would have to cite both. |
+| What does a receipt cite from a DataBook? | A receipt that cites a declaration by digest does not carry the document, so a reader needs the signed history and the cited bytes. A digest of the declaration still has to be defined. |
+| Does a digest survive a format round trip? | A digest over whole DataBook bytes changes if a conversion normalizes the header, even when the body bytes are unchanged. This is untested here. A profile may need to say which bytes a digest covers. |
+| What does a second reader recover? | A reader should be able to tell what was declared from what the Dock calculated. |
+
+## Where the example departs from the DataBook reference
+
+The documents follow the [format reference](https://github.com/kurtcagle/databook/blob/27d014a5e69c3ccbde0a59fb5efc1feea86e7478/SPEC.md) wherever it speaks: plain YAML frontmatter with the five required fields, `shacl` blocks listed in `shapes`, `databook:` comment lines for block metadata, a process stamp on authored documents and a `transformer-library` for the transform. These are the places where the example needs something the reference does not say, or where it differs from what the reference says. Each is a question for the specification.
+
+| The reference | The example | Question |
+|---|---|---|
+| A named transform declares `build:inputType` and `build:outputType` as fence labels such as `turtle`. | Both ends of the Fahrenheit conversion are `turtle`, so the transform also names an input shape and an output shape. | Can a transform's contract refer to a shape, so that a Fahrenheit requirement and a Celsius requirement are different types? |
+| A code block is display-only unless it sets `databook:executable: true`, and a runner must obtain explicit confirmation before it executes. The reference permits ordinary code labels such as `python` but does not name Lua. | The `convert` block is `lua` with `databook:executable: true` and `databook:runtime: lua>=5.4`. A host that runs unattended would rely on a standing policy instead of confirmation. | What can stand in for confirmation: an approved digest, a signed approval or both? Does the vocabulary need a `lua` label? |
+| The core format has no document or block digest. `graph.triple_count` is its integrity field, and the encryption profile adds an `auth_tag` for encrypted blocks. | The catalog entry carries a SHA-256 of the whole file, and a receipt would cite a block digest. | Where does a digest live, and what bytes does it cover? A patch release that fixes prose changes the file digest. |
+| The reference defines a manifest, a transformer library and a processor registry. | The catalog is a `databook` with a Turtle block of `dock:` terms that lists profiles a host can adopt. | Does the format need a catalog of adoptable profiles, or can the manifest or library serve? |
+| A library names a transform by a fragment such as `#normalise-turtle`. A block is also addressed by a fragment. | The named transform is `#fahrenheit-to-celsius` and its code block is `#convert`. | Is a fragment a block identifier or an RDF node, and how does a reader tell? |
+| An `id` should be dereferenceable. | The IRIs use the reserved `the-dock.example` namespace, and a host would need a mapping to a location. | How does a host learn the mapping, and can a receipt cite the IRI rather than the location? |
+
+## What is published
+
+| Document | What a reader finds |
+|---|---|
+| [Catalog](../catalog/catalog.databook.md) | A list of profile entries, each with a version, a digest and, for a transformer, an approval. |
+| [Storage requirement profile](../catalog/profiles/storage-requirement-v1.databook.md) | How a crate states its cargo, quantity, temperature range and interval, with SHACL shapes and a worked example. |
+| [Fahrenheit-to-Celsius profile](../catalog/profiles/temperature-fahrenheit-to-celsius-v1.databook.md) | What the conversion accepts, returns and preserves, and the Lua block that performs it. |
+| [Bacon crate declaration](../catalog/fixtures/bacon-crate.databook.md) | The shipper's declaration of 32–41 °F for 48 hours, using the storage profile. |
+| [Declaration without a unit](../catalog/fixtures/bacon-crate-missing-unit.databook.md) | The same declaration with no `temperatureUnit`, which the shapes reject. |
+
+## Identifiers and what they recover
+
+Every document has an IRI in its header `id`. A profile IRI includes its version, so the version in the IRI and the `version` field agree. The catalog's own IRI is the one a Dock is to be given.
+
+| What a decision receipt is to cite | Where it comes from | What a reader recovers |
+|---|---|---|
+| Catalog IRI | The configured catalog address | The list of entries in force when the Dock looked. |
+| Profile IRI and version | The catalog entry | The profile document for that version. |
+| Profile digest | The catalog entry's `digest` | Assurance that the fetched bytes are the ones the catalog listed. |
+| Block name | The `dock:implementation` property of the transform in the transformer profile's `contract` block | The `convert` block inside the transformer profile. |
+| Block digest | Computed by the host when it loads the block | The exact Lua text that ran. |
+
+A profile digest is `sha256:` followed by the SHA-256 of the DataBook file's bytes. A block digest covers the lines after the block's `databook:` comment lines and before the closing fence, joined by line feeds and ending with a line feed. A host that runs the block computes this digest. A receipt that cites it is meant to let a second reader confirm that the code they read is the code that ran. No host or receipt does this yet.
+
+## Recover a profile and check it
+
+1. Fetch the catalog and find the entry for the profile version that a decision receipt cites.
+2. Fetch the profile at its IRI and compute `sha256sum` over the bytes. Compare it with the entry's `digest`.
+3. Read the profile for its explanation, shapes and worked example. For the transformer, read the `convert` block and compute its digest.
+
+The `catalog` directory contains the canonical bytes for these documents. Its check reads them as bytes and verifies the catalog entries, the shapes against both fixtures, what the conversion preserves and the exact results of the Lua block. It needs Python 3.13 or newer and [uv](https://docs.astral.sh/uv/).
+
+```sh
+cd catalog
+uv run --locked check.py
+```
+
+The check fails if a digest in the catalog no longer matches its profile. After you edit a profile on purpose, run `uv run --locked check.py --digests` and copy the new profile digest into the catalog entry.
+
+## Worked conversion
+
+The bacon declaration states 32–41 °F. The transformer returns `0, 1, 5, 1`: the lower bound 0/1 and the upper bound 5/1. Both denominators are 1, so the Dock's requirement is 0–5 °C for the same crate, cargo, quantity and interval. A lower bound of 33 °F gives 5/9 °C. That falls between whole degrees, so the transformer profile requires the host to report the problem to the shipper and not to round the bound.
+
+The declaration without a unit cannot be converted. The storage shapes report `temperatureUnit` as the missing property, and the receiving dock has to go back to the shipper.

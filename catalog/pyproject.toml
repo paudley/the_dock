@@ -1,0 +1,12 @@
+[project]
+name = "dock-catalog"
+version = "0.1.0"
+description = "Profile catalog DataBooks and checks for The Dock"
+requires-python = ">=3.13"
+dependencies = [
+    "lupa==2.8",
+    "purrdf==5.1.1",
+]
+
+[tool.uv]
+package = false
