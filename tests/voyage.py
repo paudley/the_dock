@@ -10,6 +10,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -329,6 +330,15 @@ class Exercise:
         refused = self.origin("customs-rotterdam", "--id", "damaged-try", "clear-export", "lot-04", succeeds=False)
         assert "unexpected file contents" in refused, refused
         self.dock("verify", str(path), succeeds=False)
+        # While the damaged crate is registered in receiving, the public event stream reports the failure,
+        # and the port still answers later commands.
+        try:
+            urlopen(Request(self.port_url("rotterdam") + "/events"))
+            raise AssertionError("the event stream served a damaged crate")
+        except HTTPError as error:
+            assert error.code == 500 and b"unexpected file contents" in error.read()
+        still = self.origin("customs-rotterdam", "--id", "damaged-still-serving", "clear-export", "lot-04", succeeds=False)
+        assert "unexpected file contents" in still, still
         path.write_bytes(good)
         self.dock("expect", "lot-04", "customs", "held")
         self.dock("verify", str(path))
