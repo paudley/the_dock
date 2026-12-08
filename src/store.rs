@@ -308,8 +308,10 @@ impl World {
     /// The release is signed with the run's publisher credential, the asset gets its own
     /// signing key and viewing token, and the index lists it. Any earlier key or token file for
     /// the ID is replaced. The key, token, release file and, last, the trust entry are written
-    /// at once. The index is saved by the next [`World::commit`], so an error before that commit
-    /// leaves the registry unchanged but can leave those files.
+    /// at once. The index is saved by the next [`World::commit`]. An error before the trust
+    /// write leaves only key, token or release files that a retry replaces. An error after the
+    /// trust write but before that commit leaves a trust entry without an index entry, and
+    /// retries of that ID are then refused.
     ///
     /// # Errors
     /// The ID is not unclaimed (see [`World::ensure_unclaimed`]) or a write fails.

@@ -56,12 +56,11 @@ The global `--run NAME` selects the run. It defaults to `lesson`. Use `dock COMM
 
 | Location | Contents |
 |---|---|
-| `runs/NAME/credentials/` | Each actor's signing key and viewing token. A foreign crate that arrives gets its own pair, and `publisher.key` lets the origin port publish its release. |
 | `build/` | Publishing key, current build selector and versioned templates. The build version includes the private authoring fixtures. |
 | `runs/NAME/locations/PORT/` | Watcher inbox, replies, rejected requests, server log and address. Under `dock/` the active packages move through zones such as `receiving/`, `secure-bay/` and `released/`. |
 | `runs/NAME/locations/at-sea/dock/aboard/` | The ship, its containers and their crates while sailing. File histories grow as actions occur. |
 | `runs/NAME/workstations/` under the run | Shipper originals, the authoring source of each restricted crate’s signed commitment. |
-| `runs/NAME/credentials/` under the run | Actor signing keys and dashboard tokens. A signing key is 64 bytes: an ML-DSA-65 seed followed by an Ed25519 seed. That one composite credential signs both GTS commits and actor requests. `recipients/` holds one 32-byte recipient seed per actor for opening sealed inventories. It is distinct from the signing key. |
+| `runs/NAME/credentials/` under the run | Actor signing keys and dashboard tokens. A signing key is 64 bytes: an ML-DSA-65 seed followed by an Ed25519 seed. That one composite credential signs both GTS commits and actor requests. `recipients/` holds one 32-byte recipient seed per actor for opening sealed inventories. It is distinct from the signing key. A foreign crate that arrives gets its own key and token, and `publisher.key` lets the origin port publish its release. |
 | `runs/NAME/trust.json` | Public verification keys as hex composite ML-DSA-65 and Ed25519 keys. A copy lets any reader verify a package without the run. |
 | `runs/NAME/index.json` | Paths, expected file digests and heads, completed commands, route and simulated minute. A transient `pending.json` records an in-progress update. |
 
