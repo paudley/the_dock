@@ -48,6 +48,16 @@ dock stop --run vault
 
 **Compare.** Both receipts bind the crate, the shipper’s signed declaration and the same inventory commitment and release. The actor, writer and policy differ, and each records its own `inventory-recipient`. Felixstowe did not copy Rotterdam’s answer. It opened the arrived package with its own credential and repeated the match. Now predict the result if `credentials/recipients/customs-felixstowe.seed` is replaced with other bytes before the destination decision. Try it in a fresh run and read the hold reason. The scenario then stops with `Error: scenario unload line 5` and `dock scenario jewellery` exits with status 1. That exit status is the expected result: the scenario’s final `expect` asserts a release that customs withheld. Read the hold with `dock explain lot-03 --decision release-import --run NAME`, not the exit status. What does the public site show, and what does a copy of the package reveal? [Customs checks](inventories.md#what-customs-decides)
 
+**Copy the package.** To answer the question about the copy, copy `locations/felixstowe/dock/released/lot-03.gts` from the run into an empty directory. Then run these commands from the checkout root, with `NAME` as the run name and `COPY` as the copied file:
+
+```sh
+dock inspect COPY --trust runs/NAME/trust.json --frames
+dock inventory-open COPY --trust runs/NAME/trust.json --recipient-key runs/NAME/credentials/recipients/merchant.seed
+dock inventory-open COPY --trust runs/NAME/trust.json --recipient-key OTHER.seed
+```
+
+The first command lists the sealed frames and the inventory commitment. It shows no item descriptions, quantities or values. The second prints the inventory for the merchant. For the third, `OTHER.seed` is any file of 32 random bytes, which is not an audience credential. That command fails with `the private inventory of lot-03 is unavailable to this recipient credential`.
+
 ## What changes when one requirement changes?
 
 Here both classes run the same power failure. The only planned input change is the lettuce exposure allowance. Use a disposable directory so both the original checkout and the two histories are available for comparison. These commands use Python 3 and the release binary already built in the checkout. Run the block in one shell.
