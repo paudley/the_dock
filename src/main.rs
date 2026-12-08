@@ -3,6 +3,7 @@ mod inventory;
 mod model;
 mod package;
 mod port;
+mod resolve;
 mod simulation;
 mod store;
 
@@ -99,6 +100,20 @@ enum Action {
     Verify { file: PathBuf },
     /// Print an actor’s local dashboard viewing token.
     Token { actor: String },
+    /// Normalize a DataBook storage requirement into whole-degree Celsius using a catalog.
+    Resolve {
+        /// The shipper's declaration DataBook.
+        declaration: PathBuf,
+        /// IRI of the catalog, such as https://the-dock.example/catalog.
+        #[arg(long)]
+        catalog: String,
+        /// Where the catalog IRI's origin is served, such as http://127.0.0.1:8080.
+        #[arg(long)]
+        catalog_base: String,
+        /// Also run assess-load against this container's guarantee in the selected run.
+        #[arg(long)]
+        container: Option<String>,
+    },
     /// Run a script from scenarios/ using the same CLI actions as a human operator.
     Scenario {
         name: String,
@@ -310,6 +325,37 @@ fn explain(dir: &Path, id: &str, decision: Option<&str>) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(&explanation)?);
     Ok(())
 }
+fn resolve_declaration(
+    run: &str,
+    declaration: &Path,
+    catalog: &str,
+    catalog_base: &str,
+    container: Option<&str>,
+) -> Result<()> {
+    let text = fs::read_to_string(declaration)
+        .with_context(|| format!("read {}", declaration.display()))?;
+    let catalog = resolve::CatalogConfig::new(catalog, catalog_base)?;
+    let resolution = resolve::resolve(&text, &catalog)?;
+    let assessment = match container {
+        Some(container) => {
+            let root = std::env::current_dir()?;
+            let dir = store::run_dir(&root, run)?;
+            Some(resolve::against_container(
+                &dir,
+                name(container)?,
+                &resolution.requirement,
+            )?)
+        }
+        None => None,
+    };
+    println!(
+        "{}",
+        serde_json::to_string_pretty(
+            &serde_json::json!({"resolution": resolution, "assessment": assessment})
+        )?
+    );
+    Ok(())
+}
 fn main() -> Result<()> {
     let cli = Cli::parse();
     if let Action::Inspect {
@@ -320,6 +366,21 @@ fn main() -> Result<()> {
     } = &cli.command
     {
         return package::inspect::show(file, trust.as_deref(), *frames, *json);
+    }
+    if let Action::Resolve {
+        declaration,
+        catalog,
+        catalog_base,
+        container,
+    } = &cli.command
+    {
+        return resolve_declaration(
+            &cli.run,
+            declaration,
+            catalog,
+            catalog_base,
+            container.as_deref(),
+        );
     }
     let root = std::env::current_dir()?;
     ensure!(

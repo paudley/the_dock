@@ -16,17 +16,17 @@ Use synthetic cargo, identities and valuations. Keep workstation originals, cred
 
 ## Check the change
 
-Use Linux, Rust 1.98 or newer with Cargo, rustfmt and Clippy, a native linker, and Python 3. The voyage exercise uses the Python standard library and starts two loopback listeners. Build the CLI before passing its path to the exercise.
+Use Linux, Rust 1.98 or newer with Cargo, rustfmt and Clippy, a native linker with a C compiler (the Lua runtime builds from vendored source), and Python 3. The voyage exercise uses the Python standard library and starts two loopback listeners. Build the CLI before passing its path to the exercise.
 
 ```sh
 cargo fmt --check
 cargo clippy --locked --bin dock -- -D warnings
-cargo test --locked --bin dock recovery_finishes
+cargo test --locked --bin dock
 cargo build --locked --bin dock
 python3 -B tests/voyage.py target/debug/dock
 ```
 
-The catalog check is separate. It needs Python 3.13 or newer and uv. From the `catalog` directory, run `uv run --locked check.py`.
+The catalog check is separate. It needs Python 3.13 or newer and uv. From the `catalog` directory, run `uv run --locked check.py` and `uv run --locked python test_host.py`. After building the CLI, run `uv run --locked python test_resolve.py` there to exercise `dock resolve` against the served catalog.
 
 Open a pull request against `main`. Describe the behavior or teaching question, the files or scenarios that exercise it, and the checks you ran. For a bug report, include the revision, scenario, command and expected decision. Report security concerns privately. [Issues](https://github.com/paudley/the_dock/issues) · [Security policy](SECURITY.md) · [Community conduct](CODE_OF_CONDUCT.md)
 
