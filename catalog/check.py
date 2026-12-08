@@ -74,6 +74,20 @@ def paths(report):
     return sorted({result["path"].rsplit("#", 1)[-1].strip("<>") for result in report["results"]})
 
 
+def describe(turtle):
+    """Return the requirement's properties, with the interval's own properties inline."""
+    terms = {}
+    for quad in purrdf.parse(turtle, purrdf.RdfFormat.TURTLE):
+        terms.setdefault(str(quad.subject), {})[str(quad.predicate).removeprefix(f"<{DOCK}").removesuffix(">")] = (
+            str(quad.object)
+        )
+    (node,) = [t for t in terms.values() if t.get("type") is None and "crate" in t]
+    plain = lambda value: value.split('"^^')[0].strip('"')
+    result = {k: plain(v) for k, v in node.items() if k != "interval"}
+    result["interval"] = {k: plain(v) for k, v in terms[node["interval"]].items()}
+    return result
+
+
 def convert(book):
     """Load the transformer in a Lua environment that only has `string`."""
     code, _ = book.lua("convert")
@@ -133,22 +147,22 @@ def main():
     assert not validate(output_shape, requirement)["conforms"], "output shape must reject Fahrenheit"
     assert validate(shapes, celsius)["conforms"], "the converted requirement is still a requirement"
 
-    # The conversion keeps everything except the unit and the two bounds.
-    changed = {f"<{DOCK}{name}>" for name in ("temperatureUnit", "lowerBound", "upperBound")}
-
-    def kept(text):
-        return sorted(
-            (str(q.subject), str(q.predicate), str(q.object))
-            for q in purrdf.parse(text, purrdf.RdfFormat.TURTLE)
-            if str(q.predicate) not in changed and not str(q.subject).startswith("_:")
-        )
-
-    assert kept(requirement) == kept(celsius), "the conversion must preserve the other parts"
-
     transform = convert(transformer)
     assert tuple(transform(32, 41)) == (0, 1, 5, 1), "32-41 F must be exactly 0-5 C"
     assert tuple(transform(33, 41)) == (5, 9, 5, 1), "33 F is 5/9 C and must stay a fraction"
     assert tuple(transform(-40, 212)) == (-40, 1, 100, 1)
+
+    # The conversion keeps everything except the unit and the two bounds, and the
+    # worked example's bounds are the ones the Lua block returns for the fixture.
+    before, after = describe(requirement), describe(celsius)
+    changed = {"temperatureUnit", "lowerBound", "upperBound"}
+    assert {k: v for k, v in before.items() if k not in changed} == {
+        k: v for k, v in after.items() if k not in changed
+    }, "the conversion must preserve the crate, cargo, quantity and interval"
+    assert before["interval"] == {"fromHour": "0", "toHour": "48"}
+    ln, ld, hn, hd = transform(int(before["lowerBound"]), int(before["upperBound"]))
+    assert (ld, hd) == (1, 1), "the fixture must convert to whole degrees"
+    assert (after["lowerBound"], after["upperBound"]) == (str(ln), str(hn)), "example bounds differ from Lua"
     print("catalog checks passed")
 
 
