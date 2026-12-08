@@ -55,7 +55,7 @@ These questions need a host that fetches the catalog and writes a receipt. The f
 
 ## Identifiers and what they recover
 
-Every document has an IRI in its header `id`. A profile IRI includes its version, so the version in the IRI and the `version` field agree. The catalog's own IRI is the one a Dock is given.
+Every document has an IRI in its header `id`. A profile IRI includes its version, so the version in the IRI and the `version` field agree. The catalog's own IRI is the one a Dock is to be given.
 
 | What a decision receipt is to cite | Where it comes from | What a reader recovers |
 |---|---|---|
