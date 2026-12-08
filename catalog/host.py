@@ -29,7 +29,8 @@ ENTRY_SHAPE = f"""
 @prefix dock: <{DOCK}> .
 
 dock:EntryShape a sh:NodeShape ;
-    sh:targetClass dock:Profile ;
+    sh:targetObjectsOf dock:entry ;
+    sh:class dock:Profile ;
     sh:property [ sh:path dock:name ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] ;
     sh:property [ sh:path dock:version ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] ;
     sh:property [ sh:path dock:digest ; sh:datatype xsd:string ; sh:pattern "^sha256:[0-9a-f]{{64}}$" ;
@@ -43,8 +44,10 @@ class StartupError(Exception):
 
 
 def header_field(raw, key, path):
-    header = raw.decode("utf-8").split("---\n", 2)[1]
-    match = re.search(rf"^{key}: (.+)$", header, re.M)
+    parts = raw.decode("utf-8").split("---\n", 2)
+    if len(parts) < 3 or parts[0]:
+        raise StartupError(f"{path.name}: no YAML header")
+    match = re.search(rf"^{key}: (.+)$", parts[1], re.M)
     if not match:
         raise StartupError(f"{path.name}: header has no {key}")
     return match.group(1).strip().strip('"')
@@ -56,18 +59,28 @@ def iri_path(iri):
     return iri.removeprefix(NAMESPACE)
 
 
+def read(path):
+    try:
+        return path.read_bytes()
+    except OSError as error:
+        raise StartupError(f"cannot read {path}: {error.strerror}") from error
+
+
 def load(root):
     """Return a dict of served path to file bytes, after checking every entry."""
     catalog_path = root / "catalog.databook.md"
-    catalog = catalog_path.read_bytes()
+    catalog = read(catalog_path)
     catalog_iri = header_field(catalog, "id", catalog_path)
     block = ENTRIES.search(catalog.decode("utf-8"))
     if block is None:
         raise StartupError(f"{catalog_path.name} has no turtle block with id entries")
-    quads = list(purrdf.parse(block.group(1), purrdf.RdfFormat.TURTLE))
+    try:
+        quads = list(purrdf.parse(block.group(1), purrdf.RdfFormat.TURTLE))
+    except ValueError as error:
+        raise StartupError(f"{catalog_path.name}: the entries block is not valid Turtle: {error}") from error
     report = purrdf.shapes.validate(shapes_ttl=ENTRY_SHAPE, data_nt="".join(f"{quad} .\n" for quad in quads))
     if not report["conforms"]:
-        raise StartupError(f"catalog entries are malformed: {report['results']}")
+        raise StartupError(f"{catalog_path.name}: catalog entries are malformed: {report['results']}")
 
     values = {}
     for quad in quads:
@@ -80,23 +93,34 @@ def load(root):
 
     on_disk = {}
     for path in sorted((root / "profiles").glob("*.databook.md")):
-        raw = path.read_bytes()
-        on_disk[header_field(raw, "id", path)] = (path, raw)
+        raw = read(path)
+        iri = header_field(raw, "id", path)
+        if iri in on_disk:
+            raise StartupError(f"{on_disk[iri][0].name} and {path.name} both have id {iri}")
+        on_disk[iri] = (path, raw)
 
     served = {iri_path(catalog_iri): catalog}
     for iri in listed:
         if iri not in on_disk:
             raise StartupError(f"{iri} is listed but no file in profiles/ has that id")
         path, raw = on_disk[iri]
-        entry = values[f"<{iri}>"]
-        version = entry[f"<{DOCK}version>"][0]
-        digest = entry[f"<{DOCK}digest>"][0]
+        entry = values.get(f"<{iri}>", {})
+
+        def one(term):
+            found = entry.get(f"<{DOCK}{term}>", [])
+            if len(found) != 1:
+                raise StartupError(f"{iri}: the entry has {len(found)} values for {term}, not one")
+            return found[0]
+
+        name, version, digest = one("name"), one("version"), one("digest")
+        if not iri.endswith(f"/profiles/{name}/{version}"):
+            raise StartupError(f"{iri}: the IRI does not end in the entry's name {name} and version {version}")
         found = header_field(raw, "version", path)
         if found != version:
-            raise StartupError(f"{iri}: {path.name} has version {found}, catalog says {version}")
+            raise StartupError(f"{iri}: {path.name} has version {found}, the catalog lists {version}")
         actual = "sha256:" + hashlib.sha256(raw).hexdigest()
         if actual != digest:
-            raise StartupError(f"{iri}: {path.name} digest is {actual}, catalog says {digest}")
+            raise StartupError(f"{iri}: {path.name} digest is {actual}, the catalog lists {digest}")
         served[iri_path(iri)] = raw
     return served
 
@@ -104,19 +128,24 @@ def load(root):
 def handler(served):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            self.respond(send_body=True)
+
+        def do_HEAD(self):
+            self.respond(send_body=False)
+
+        def respond(self, send_body):
             body = served.get(self.path)
             if body is None:
-                reason = f"No catalog document at {self.path}\n".encode()
-                self.reply(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", reason)
+                status, content_type = HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8"
+                body = f"No catalog document at {self.path}\n".encode()
             else:
-                self.reply(HTTPStatus.OK, "text/markdown; charset=utf-8", body)
-
-        def reply(self, status, content_type, body):
+                status, content_type = HTTPStatus.OK, "text/markdown; charset=utf-8"
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            if send_body:
+                self.wfile.write(body)
 
     return Handler
 
