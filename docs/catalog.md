@@ -1,0 +1,50 @@
+# Profile catalog
+
+A shipper outside the Dock sends a crate of bacon with a DataBook that asks for 32–41 °F. The Dock works in whole degrees Celsius. Before it can ask whether its cold storage fits, it needs to read the shipper's declaration the way the shipper meant it and convert the range without changing its meaning. The catalog is the Dock's answer to the first half of that problem: where to find the profile that explains the declaration and the transformer that converts it, and how to be sure it found the same ones later.
+
+The catalog, both profiles and the fixtures are DataBooks, which are Markdown documents with a YAML-LD header and addressable blocks for shapes, data and code. [Kurt Cagle’s DataBook format reference](https://github.com/kurtcagle/databook/blob/27d014a5e69c3ccbde0a59fb5efc1feea86e7478/SPEC.md) supplies the conventions. The names, shapes and entries are proposals for this example. They are not a group specification. Every shipper, crate and quantity is fictional.
+
+## What is published
+
+| Document | What a reader finds |
+|---|---|
+| [Catalog](../catalog/catalog.databook.md) | A list of profile entries, each with a version, a digest and, for a transformer, an approval. |
+| [Storage requirement profile](../catalog/profiles/storage-requirement-1.0.0.databook.md) | How a crate states its cargo, quantity, temperature range and interval, with SHACL shapes and a worked example. |
+| [Fahrenheit-to-Celsius profile](../catalog/profiles/temperature-fahrenheit-to-celsius-1.0.0.databook.md) | What the conversion accepts, returns and preserves, and the Lua block that performs it. |
+| [Bacon crate declaration](../catalog/fixtures/bacon-crate.databook.md) | The shipper's declaration of 32–41 °F for 48 hours, using the storage profile. |
+| [Declaration without a unit](../catalog/fixtures/bacon-crate-missing-unit.databook.md) | The same declaration with no `temperatureUnit`, which the shapes reject. |
+
+## Identifiers and what they recover
+
+Every document has an IRI in its header `id`. A profile IRI includes its version, so the version in the IRI and the `version` field agree. The catalog's own IRI is the one a Dock is given.
+
+| What a receipt cites | Where it comes from | What a reader recovers |
+|---|---|---|
+| Catalog IRI | The configured catalog address | The list of entries in force when the Dock looked. |
+| Profile IRI and version | The catalog entry | The profile document for that version. |
+| Profile digest | The catalog entry's `digest` | Assurance that the fetched bytes are the ones the catalog listed. |
+| Block name | The profile's `handler` header and the transformer's `implementation` | The `convert` block inside the transformer profile. |
+| Block digest | Computed by the host when it loads the block | The exact Lua text that ran. |
+
+A profile digest is `sha256:` followed by the SHA-256 of the DataBook file's bytes. A block digest covers the lines between the `databook:executable` marker and the closing fence, joined by line feeds and ending with a line feed. The host computes the block digest. A receipt that cites it lets a second reader confirm that the code they read is the code that ran.
+
+## Recover a profile and check it
+
+1. Fetch the catalog and find the entry for the profile version in the receipt.
+2. Fetch the profile at its IRI and compute `sha256sum` over the bytes. Compare it with the entry's `digest`.
+3. Read the profile for its explanation, shapes and worked example. For the transformer, read the `convert` block and compute its digest.
+
+The `catalog` directory contains the canonical bytes for these documents. Its check reads them as bytes and verifies the catalog entries, the shapes against both fixtures, what the conversion preserves and the exact results of the Lua block. It needs Python 3.13 or newer and [uv](https://docs.astral.sh/uv/).
+
+```sh
+cd catalog
+uv run --locked check.py
+```
+
+The check fails if a digest in the catalog no longer matches its profile. After you edit a profile on purpose, run `uv run --locked check.py --digests` and copy the new profile digest into the catalog entry.
+
+## Worked conversion
+
+The bacon declaration states 32–41 °F. The transformer returns `0, 1, 5, 1`: the lower bound 0/1 and the upper bound 5/1. Both denominators are 1, so the Dock's requirement is 0–5 °C for the same crate, cargo, quantity and interval. A lower bound of 33 °F gives 5/9 °C. That falls between whole degrees, so the Dock reports the problem to the shipper. It does not round the bound.
+
+The declaration without a unit cannot be converted. The storage shapes report `temperatureUnit` as the missing property, and the receiving dock has to go back to the shipper.

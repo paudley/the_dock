@@ -4,3 +4,4 @@
 /.worktrees/
 /.stage/
 __pycache__/
+.venv/
