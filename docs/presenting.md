@@ -35,7 +35,7 @@ dock explain lot-04 --decision authorize-loan --run talk | jq '.receipts[0] | {a
 dock explain lot-04 --decision accept-loan --run talk
 ```
 
-The lender, `sender-lot-04`, signed offer `loan-to-borrower` for the declared inventory revision. The second command finds no acceptance, because `borrowing-museum` never signed one. Ask the room to name the actor that controls export. Now show the historical state at clearance.
+The lender, `sender-lot-04`, signed offer `loan-to-borrower` for the declared inventory revision. The second command exits with status 1 and prints `Error: decision absent from this package`. That is the expected result, because `borrowing-museum` never signed an acceptance and no receipt exists for it. Ask the room to name the actor that controls export. Now show the historical state at clearance.
 
 **Minute 5–8 · Customs makes an independent decision.**
 
@@ -52,5 +52,5 @@ The port writer is `rotterdam`. The decision came from `customs-rotterdam`. The 
 
 - **For a shorter slot**, complete the voyage before the audience arrives. Start with the manifest, take predictions, then show the two customs receipts for one crate in reverse order.
 - **If a website disconnects**, run `dock start --run talk` again and open the addresses it prints. The CLI can still explain the recorded decisions with the servers stopped.
-- **To keep the rehearsal**, stop it with `dock stop --run talk`. Choose a fresh name for the next performance and use that name consistently. Replaying a whole scenario in a completed run encounters the existing crate stages.
+- **To keep the rehearsal**, stop it with `dock stop --run talk`. Choose a fresh name for the next performance and use that name consistently. Replaying a whole scenario in a completed run exits with status 1 and prints `Error: scenario tender line 1`, because the crate stages it would record already exist. Start a fresh run instead.
 - **For a different audience**, use the signed weight discrepancy to discuss evidence quality or the museum side impact to distinguish a report, an inspection request and a finding. [Other scenarios](../scenarios/README.md)
