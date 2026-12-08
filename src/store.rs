@@ -327,13 +327,12 @@ impl World {
         let head = package::read(&bytes, &self.trust)?.head;
         let credentials = self.dir.join("credentials");
         let key_path = credentials.join(format!("{id}.key"));
-        let secret = package::secret()?;
-        save(&key_path, &secret)?;
-        let signing = SigningKey::from_bytes(&secret);
+        let seeds = package::signing_seeds()?;
+        save(&key_path, &seeds)?;
+        let signing = package::Key::from_seeds(&seeds)?;
         let token_path = credentials.join(format!("{id}.token"));
         save(&token_path, hex::encode(package::secret()?).as_bytes())?;
-        self.trust
-            .insert(id.clone(), signing.verifying_key().to_bytes());
+        self.trust.insert(id.clone(), signing.public());
         save(&self.dir.join(&path), &bytes)?;
         save_json(&self.dir.join("trust.json"), &self.trust)?;
         self.index.assets.insert(
