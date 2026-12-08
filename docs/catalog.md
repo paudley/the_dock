@@ -29,7 +29,7 @@ The example is also a way to find where a draft DataBook, catalog or receipt con
 | Where does exactness live? | The Lua block returns reduced fractions. A result such as 5/9 °C stays visible, and the output shape accepts only whole degrees. |
 | What identifies a profile? | The catalog entry lists the version and the SHA-256 of the document bytes. |
 | What does a runnable block need to declare? | The block carries an explicit executable marker, and the check refuses a block without it. |
-| What does "approved" mean? | A catalog entry can say a version is approved. The files do not say what a host must do with that. |
+| What does "approved" mean? | A catalog entry can say a version is approved. Beyond the selection condition in the transformer profile, the files do not say what a host must do with that. |
 
 ### Left for the Dock's use of the catalog
 
@@ -57,7 +57,7 @@ These questions need a host that fetches the catalog and writes a receipt. The f
 
 Every document has an IRI in its header `id`. A profile IRI includes its version, so the version in the IRI and the `version` field agree. The catalog's own IRI is the one a Dock is given.
 
-| What a receipt cites | Where it comes from | What a reader recovers |
+| What a decision receipt is to cite | Where it comes from | What a reader recovers |
 |---|---|---|
 | Catalog IRI | The configured catalog address | The list of entries in force when the Dock looked. |
 | Profile IRI and version | The catalog entry | The profile document for that version. |
@@ -65,11 +65,11 @@ Every document has an IRI in its header `id`. A profile IRI includes its version
 | Block name | The profile's `handler` header and the transformer's `implementation` | The `convert` block inside the transformer profile. |
 | Block digest | Computed by the host when it loads the block | The exact Lua text that ran. |
 
-A profile digest is `sha256:` followed by the SHA-256 of the DataBook file's bytes. A block digest covers the lines between the `databook:executable` marker and the closing fence, joined by line feeds and ending with a line feed. The host computes the block digest. A receipt that cites it lets a second reader confirm that the code they read is the code that ran.
+A profile digest is `sha256:` followed by the SHA-256 of the DataBook file's bytes. A block digest covers the lines between the `databook:executable` marker and the closing fence, joined by line feeds and ending with a line feed. A host that runs the block computes this digest. A receipt that cites it is meant to let a second reader confirm that the code they read is the code that ran. No host or receipt does this yet.
 
 ## Recover a profile and check it
 
-1. Fetch the catalog and find the entry for the profile version in the receipt.
+1. Fetch the catalog and find the entry for the profile version that a decision receipt cites.
 2. Fetch the profile at its IRI and compute `sha256sum` over the bytes. Compare it with the entry's `digest`.
 3. Read the profile for its explanation, shapes and worked example. For the transformer, read the `convert` block and compute its digest.
 
@@ -84,6 +84,6 @@ The check fails if a digest in the catalog no longer matches its profile. After 
 
 ## Worked conversion
 
-The bacon declaration states 32–41 °F. The transformer returns `0, 1, 5, 1`: the lower bound 0/1 and the upper bound 5/1. Both denominators are 1, so the Dock's requirement is 0–5 °C for the same crate, cargo, quantity and interval. A lower bound of 33 °F gives 5/9 °C. That falls between whole degrees, so the Dock reports the problem to the shipper. It does not round the bound.
+The bacon declaration states 32–41 °F. The transformer returns `0, 1, 5, 1`: the lower bound 0/1 and the upper bound 5/1. Both denominators are 1, so the Dock's requirement is 0–5 °C for the same crate, cargo, quantity and interval. A lower bound of 33 °F gives 5/9 °C. That falls between whole degrees, so the transformer profile requires the host to report the problem to the shipper and not to round the bound.
 
 The declaration without a unit cannot be converted. The storage shapes report `temperatureUnit` as the missing property, and the receiving dock has to go back to the shipper.
