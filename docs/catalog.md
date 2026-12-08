@@ -15,7 +15,7 @@ The example keeps four roles apart. Each answers a different question, and none 
 | Catalog service | Which bytes belong to this IRI and version? | Which transformer applies, whether to run it or whether to admit a crate. |
 | Receiving dock | Does this declaration match a profile, did the conversion hold, and can its storage meet the result? | What the shipper meant beyond what the profile captured. |
 
-The catalog service belongs with the publisher's side of that table. The receiving dock fetches from it as one more outside party and keeps the selection, execution and admission decisions for itself. The repository holds all four roles so a reader can follow one exchange end to end. A deployment could place each role under a different organization without changing the documents. The service and the Dock's use of the catalog are still to be built.
+The catalog service belongs with the publisher's side of that table. The receiving dock fetches from it as one more outside party and keeps the selection, execution and admission decisions for itself. The repository holds all four roles so a reader can follow one exchange end to end. A deployment could place each role under a different organization without changing the documents. The Dock's use of the catalog is still to be built.
 
 ## What the exercise tests
 
@@ -92,6 +92,16 @@ The `catalog` directory contains the canonical bytes for these documents. Its ch
 cd catalog
 uv run --locked check.py
 ```
+
+The catalog host serves the catalog and both profiles from the same files. It publishes profiles only. It does not select or run a transformer. The namespace IRI `https://the-dock.example/catalog/...` is served at `http://127.0.0.1:PORT/catalog/...`, and the documents keep the namespace IRIs. The host returns the exact file bytes, so a reader can compare them with the catalog's digest. At startup it validates the entries with PurRDF and exits with an error if a listed profile is missing, its digest differs from the bytes on disk, or its version differs from the entry. A request for a document that is not published gets a 404 with a text reason.
+
+```sh
+cd catalog
+uv run --locked python host.py --port 8080
+uv run --locked python test_host.py
+```
+
+The test launches the host on a free port and fetches both profiles from a separate client. It checks that two requests return identical bytes, equal to the file and to the catalog digest, and that a missing version returns 404.
 
 The check fails if a digest in the catalog no longer matches its profile. After you edit a profile on purpose, run `uv run --locked check.py --digests` and copy the new profile digest into the catalog entry.
 
