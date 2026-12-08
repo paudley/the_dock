@@ -303,7 +303,6 @@ class Exercise:
         self.dock("scenario", "missed-repair")
         assert self.state("lot-02")["state"]["delivery"] == "late"
         self.dock("scenario", "inventory-audience")
-        self.dock("expect", "merchant", "last-inventory-request", "sealed-inventory-unavailable")
         self.finish()
 
         self.run = "inspect"

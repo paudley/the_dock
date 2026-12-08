@@ -62,8 +62,13 @@ pub fn key(path: &Path) -> Result<Key> {
         .with_context(|| format!("reading signing credential {}", path.display()))?
         .try_into()
         .map_err(|_| {
+            let remedy = if path.file_name().is_some_and(|n| n == "publisher.key") {
+                "remove it and run dock compile"
+            } else {
+                "rerun dock recreate for a fresh run"
+            };
             anyhow::anyhow!(
-                "signing credential {} is not 64 bytes; rerun dock recreate for a fresh run",
+                "signing credential {} is not 64 bytes; {remedy}",
                 path.display()
             )
         })?;

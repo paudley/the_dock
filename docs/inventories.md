@@ -38,6 +38,18 @@ dock inspect crate.gts --trust trust.json --frames
 
 Both commands need only the three copied files and run from any directory. Substitute the shipper’s seed, `customs-rotterdam.seed` or `customs-felixstowe.seed` to open the same bytes as another recipient. The other crate’s consignee, `borrowing-museum.seed`, receives the unavailable error. The observer’s request receipt says `inventory-access-denied`. The merchant is an intended package recipient and sees `sealed-inventory-unavailable` from the port, which holds no recipient credential. The crate’s receipt records a customs hold. [Audience script](../scenarios/inventory-audience.dock) · [Audience checks](../tests/voyage.py)
 
+The disclosure script covers an observer outside the sealed audience. Both scripts tender the jewellery crate, so run this one in a fresh run.
+
+```sh
+dock recreate north-sea --run disclosure
+dock start --run disclosure
+dock scenario insider-disclosure --run disclosure
+dock source-inventory lot-03 --as observer --run disclosure
+dock stop --run disclosure
+```
+
+The last command prints the shipper’s workstation original. It works with both servers stopped, because it is a local operation. It refuses the other crate and any actor the shipper has not shown that revision. [Disclosure script](../scenarios/insider-disclosure.dock)
+
 ## What the security demonstration covers
 
 The run owner holds every simulated signing credential, browser token and workstation file on one machine. The operator can play each actor. The websites authorize a view before serializing it. Some facts, such as an item’s presence in a secure bay, remain observable. These exercises demonstrate scoped application decisions and signed evidence. Production tenant isolation and resistance to inference require separate evaluation.
