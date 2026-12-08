@@ -4,6 +4,33 @@ A shipper outside the Dock sends a crate of bacon with a DataBook that asks for 
 
 The catalog, both profiles and the fixtures are DataBooks, which are Markdown documents with a YAML-LD header and addressable blocks for shapes, data and code. [Kurt Cagle’s DataBook format reference](https://github.com/kurtcagle/databook/blob/27d014a5e69c3ccbde0a59fb5efc1feea86e7478/SPEC.md) supplies the conventions. The names, shapes and entries are proposals for this example. They are not a group specification. Every shipper, crate and quantity is fictional.
 
+## Who does what
+
+The example keeps four roles apart. Each answers a different question, and none of them can answer another's.
+
+| Role | Question it answers | What it does not decide |
+|---|---|---|
+| Shipper | What does this crate need? | Whether a dock can meet the need, or which converter a dock trusts. |
+| Profile publisher | What do these terms mean, and what does this conversion keep? | Whether any crate is accepted. A catalog entry marked approved says the publisher offers the transformer. A host applies its own policy. |
+| Catalog service | Which bytes belong to this IRI and version? | Which transformer applies, whether to run it or whether to admit a crate. |
+| Receiving dock | Does this declaration match a profile, did the conversion hold, and can its storage meet the result? | What the shipper meant beyond what the profile captured. |
+
+The service that publishes the catalog belongs with the publisher's side of that table. The Dock fetches from it as one more outside party, and it keeps the selection, execution and admission decisions for itself. The repository holds all of them so a reader can follow one exchange end to end. A deployment could place each role under a different organization without changing the documents.
+
+## What the exercise tests
+
+The example is also a way to find where a draft DataBook, catalog or receipt convention fails when a real host has to use it. Each row is a question the files already put to the format. Findings from running it belong here.
+
+| Question | How the example puts it |
+|---|---|
+| Is a unit part of a value? | A bound with no unit fails the shapes, and the conversion refuses to guess. |
+| Where does exactness live? | The Lua block returns reduced fractions, and the host decides whether the result is a whole degree. |
+| What identifies executable code? | The profile digest covers the document. A separate block digest covers the text that ran, and both go in the receipt. |
+| What does a runnable block need to declare? | The block carries an explicit executable marker, and a host runs nothing without it. |
+| What does "approved" mean? | The catalog approves a version for use. Each host still chooses what to trust. |
+| How does an identifier become a location? | The namespace IRIs name the documents. A host maps them to wherever it can fetch them. |
+| What does a second reader recover? | The declaration digest, profile version and block digest identify what was declared and what was calculated. |
+
 ## What is published
 
 | Document | What a reader finds |
