@@ -278,7 +278,9 @@ class Exercise:
             raise AssertionError("a non-UTF-8 sign-in body was accepted")
         except HTTPError as error:
             assert error.code == 400
-        assert "is stopped" not in self.origin("outsider", "--id", "after-bad-body", "clear-export", "lot-03", succeeds=False)
+            error.close()
+        refusal = self.origin("outsider", "--id", "after-bad-body", "clear-export", "lot-03", succeeds=False)
+        assert "outsider has no authority for this operation" in refusal, refusal
         rotterdam = self.seed_path("customs-rotterdam")
         felixstowe = self.seed_path("customs-felixstowe")
         issued = {rotterdam: rotterdam.read_bytes(), felixstowe: felixstowe.read_bytes()}

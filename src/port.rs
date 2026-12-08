@@ -314,7 +314,7 @@ fn http(
         (&Method::Post, "/session") => {
             let mut token = String::new();
             use std::io::Read;
-            // A body that is not UTF-8 text is refused; it must not end the server.
+            // A body that cannot be read as text is refused; it must not end the server.
             if req
                 .as_reader()
                 .take(128)
@@ -324,7 +324,7 @@ fn http(
                 (
                     400,
                     "text/plain",
-                    "The credential must be UTF-8 text".into(),
+                    "The sign-in request body could not be read".into(),
                 )
             } else if tokens.contains_key(token.trim()) {
                 extra.push(header(
