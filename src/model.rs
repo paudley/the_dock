@@ -83,6 +83,9 @@ pub struct Command {
     pub declaration: Option<Declaration>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inventory_reference: Option<String>,
+    /// The shipper's declaration DataBook, byte for byte, for `arrive-foreign`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub databook: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Signed {

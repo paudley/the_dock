@@ -284,6 +284,15 @@
     "labels": {}
   },
   {
+    "id": "sender-northfield",
+    "role": "shipper",
+    "home": "rotterdam",
+    "facts": {},
+    "labels": {
+      "authority": "https://northfield-provisions.example/crates/"
+    }
+  },
+  {
     "id": "observer",
     "role": "observer",
     "home": "rotterdam",
