@@ -81,7 +81,7 @@ def describe(turtle):
         terms.setdefault(str(quad.subject), {})[str(quad.predicate).removeprefix(f"<{DOCK}").removesuffix(">")] = (
             str(quad.object)
         )
-    (node,) = [t for t in terms.values() if t.get("type") is None and "crate" in t]
+    (node,) = [t for t in terms.values() if "crate" in t]
     plain = lambda value: value.split('"^^')[0].strip('"')
     result = {k: plain(v) for k, v in node.items() if k != "interval"}
     result["interval"] = {k: plain(v) for k, v in terms[node["interval"]].items()}

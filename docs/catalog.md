@@ -15,23 +15,33 @@ The example keeps four roles apart. Each answers a different question, and none 
 | Catalog service | Which bytes belong to this IRI and version? | Which transformer applies, whether to run it or whether to admit a crate. |
 | Receiving dock | Does this declaration match a profile, did the conversion hold, and can its storage meet the result? | What the shipper meant beyond what the profile captured. |
 
-The service that publishes the catalog belongs with the publisher's side of that table. The Dock fetches from it as one more outside party, and it keeps the selection, execution and admission decisions for itself. The repository holds all of them so a reader can follow one exchange end to end. A deployment could place each role under a different organization without changing the documents.
+The catalog service belongs with the publisher's side of that table. The receiving dock fetches from it as one more outside party and keeps the selection, execution and admission decisions for itself. The repository holds all four roles so a reader can follow one exchange end to end. A deployment could place each role under a different organization without changing the documents. The service and the Dock's use of the catalog are still to be built.
 
 ## What the exercise tests
 
-The example is also a way to find where a draft DataBook, catalog or receipt convention fails when a real host has to use it. The formats are different on purpose. GTS carries signed, replayable history in a binary package. A DataBook is a document a person reads, with addressable blocks. The Dock is where the two meet: a DataBook declaration arrives and a signed GTS receipt answers it. A normative specification that covers both, and possibly OKF alongside them, has to say what crosses between them. The Dock exercises the DataBook and GTS boundary. It does not exercise OKF. Each row is a question the files already put to the format. Findings from running it belong here.
+The example is also a way to find where a draft DataBook, catalog or receipt convention fails when a real host has to use it. The formats are different on purpose. GTS carries signed, replayable history in a binary package. A DataBook is a document a person reads, with addressable blocks. A normative specification that covers both, and possibly OKF alongside them, has to say what crosses between them. The completed example will have a DataBook declaration arrive at the Dock and a signed GTS receipt answer it. It does not exercise OKF.
 
-| Question | How the example puts it |
+### Exercised by the files
+
+| Question | How the files put it |
 |---|---|
-| Is a unit part of a value? | A bound with no unit fails the shapes, and the conversion refuses to guess. |
-| Where does exactness live? | The Lua block returns reduced fractions, and the host decides whether the result is a whole degree. |
-| What identifies executable code? | The profile digest covers the document. A separate block digest covers the text that ran, and both go in the receipt. |
-| What does a runnable block need to declare? | The block carries an explicit executable marker, and a host runs nothing without it. |
-| What does "approved" mean? | The catalog approves a version for use. Each host still chooses what to trust. |
-| How does an identifier become a location? | The namespace IRIs name the documents. A host maps them to wherever it can fetch them. |
-| Where does a DataBook meet a GTS package? | The receipt cites the declaration by digest and does not carry the document. A reader needs both the signed history and the cited bytes. |
-| Does a file digest survive a format round trip? | A digest over whole DataBook bytes changes if a conversion normalizes the header, even when the body bytes are unchanged. A profile may need to say which bytes a digest covers. |
-| What does a second reader recover? | The declaration digest, profile version and block digest identify what was declared and what was calculated. |
+| Is a unit part of a value? | A bound with no unit fails the shapes, and the conversion contract has no input it could guess from. |
+| Where does exactness live? | The Lua block returns reduced fractions. A result such as 5/9 °C stays visible, and the output shape accepts only whole degrees. |
+| What identifies a profile? | The catalog entry lists the version and the SHA-256 of the document bytes. |
+| What does a runnable block need to declare? | The block carries an explicit executable marker, and the check refuses a block without it. |
+| What does "approved" mean? | A catalog entry can say a version is approved. The files do not say what a host must do with that. |
+
+### Left for the Dock's use of the catalog
+
+These questions need a host that fetches the catalog and writes a receipt. The files do not answer them yet.
+
+| Question | What the later work must settle |
+|---|---|
+| How does an identifier become a location? | The namespace IRIs name the documents. A host needs a defined mapping to wherever it can fetch them. |
+| What identifies the code that ran? | The profile digest covers the document. A separate block digest covers the text that ran. A receipt would have to cite both. |
+| What does a receipt cite from a DataBook? | A receipt that cites a declaration by digest does not carry the document, so a reader needs the signed history and the cited bytes. A digest of the declaration still has to be defined. |
+| Does a digest survive a format round trip? | A digest over whole DataBook bytes changes if a conversion normalizes the header, even when the body bytes are unchanged. This is untested here. A profile may need to say which bytes a digest covers. |
+| What does a second reader recover? | A reader should be able to tell what was declared from what the Dock calculated. |
 
 ## What is published
 
