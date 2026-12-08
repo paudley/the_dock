@@ -110,6 +110,8 @@ pub struct Holon {
     pub head: String,
     pub history: Vec<Receipt>,
     pub state: BTreeMap<String, String>,
+    /// A recipient-sealed inventory segment follows the release.
+    pub sealed: bool,
 }
 impl Holon {
     pub fn asset(&self) -> &Asset {

@@ -1,50 +1,229 @@
 use crate::model::*;
 use anyhow::{Context, Result, bail, ensure};
 use purrdf_ed25519::{Signature, SigningKey, VerifyingKey};
-use purrdf_gts::{cose::SigningKeyRef, v2::*};
+use purrdf_gts::{
+    cose::{SigningKeyRef, composite},
+    v2::{
+        sealing::{RecipientInput, RecipientSecretKey, SealingInputs, SegmentKey},
+        *,
+    },
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
 
 pub mod inspect;
 
 const PACKAGE_LIMIT: usize = 16 * 1024 * 1024;
-pub type Trust = BTreeMap<String, [u8; 32]>;
+/// Hex-encoded ML-DSA-65 plus Ed25519 composite public keys by writer or actor name.
+pub type Trust = BTreeMap<String, String>;
 const MANIFEST: &str = "application/vnd.dock.release+json";
 const RECEIPT: &str = "application/vnd.dock.receipt+json";
 const WASM: &str = "application/wasm";
 const SHAPES: &str = "text/turtle";
+const SEAL_CONTEXT: &[u8] = b"dock inventory/v1";
+const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+
+/// What a recipient's credential makes of a crate's sealed inventory segment.
+pub enum Sealed {
+    /// The package carries no recipient-sealed inventory.
+    Absent,
+    /// The sealed frames are present and authentic, but this credential does not open them.
+    Unavailable,
+    /// The shipper's original, as its authenticated JSON text.
+    Opened(String),
+}
 
 pub fn secret() -> Result<[u8; 32]> {
     let mut b = [0; 32];
     getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("system randomness: {e}"))?;
     Ok(b)
 }
-pub fn key(path: &Path) -> Result<SigningKey> {
-    let seed: [u8; 32] = fs::read(path)
+/// A signing credential. The composite key signs GTS commits. Its Ed25519 half signs actor requests.
+pub struct Key {
+    commits: composite::SigningKey,
+    requests: SigningKey,
+}
+impl Key {
+    pub fn from_seeds(seeds: &[u8; 64]) -> Result<Self> {
+        Ok(Self {
+            commits: composite::SigningKey::from_bytes(seeds)
+                .map_err(|e| anyhow::anyhow!("invalid signing credential: {e}"))?,
+            requests: SigningKey::from_bytes(
+                seeds[32..]
+                    .try_into()
+                    .map_err(|_| anyhow::anyhow!("invalid signing credential length"))?,
+            ),
+        })
+    }
+    /// The hex composite public key that a trust file lists for this credential.
+    pub fn public(&self) -> String {
+        hex::encode(self.commits.verifying_key().to_bytes())
+    }
+}
+/// Fresh signing credential seeds: an ML-DSA seed followed by an Ed25519 seed.
+pub fn signing_seeds() -> Result<[u8; 64]> {
+    let mut seeds = [0; 64];
+    seeds[..32].copy_from_slice(&secret()?);
+    seeds[32..].copy_from_slice(&secret()?);
+    Ok(seeds)
+}
+pub fn key(path: &Path) -> Result<Key> {
+    let seeds: [u8; 64] = fs::read(path)
         .with_context(|| format!("reading signing credential {}", path.display()))?
         .try_into()
         .map_err(|_| anyhow::anyhow!("invalid signing credential length"))?;
-    Ok(SigningKey::from_bytes(&seed))
+    Key::from_seeds(&seeds)
 }
-fn key_id(public: &[u8; 32]) -> [u8; 32] {
+fn key_id(public: &[u8]) -> [u8; 32] {
+    // CBOR [2, bstr(public)]: algorithm 2 is the composite signature.
     let mut hash = blake3::Hasher::new_derive_key("gts2 key id");
-    hash.update(&[0x82, 1, 0x58, 32]);
+    hash.update(&[0x82, 2, 0x59]);
+    hash.update(
+        &u16::try_from(public.len())
+            .unwrap_or(u16::MAX)
+            .to_be_bytes(),
+    );
     hash.update(public);
     *hash.finalize().as_bytes()
 }
-pub fn sign(c: Command, key: &SigningKey) -> Result<Signed> {
-    let sig = key.sign(&serde_json::to_vec(&c)?);
+fn public_keys(trust: &Trust) -> Result<Vec<Vec<u8>>> {
+    trust
+        .values()
+        .map(|hex| hex::decode(hex).context("trust file holds a malformed public key"))
+        .collect()
+}
+fn signature_inputs(keys: &[Vec<u8>]) -> SignatureInputs<'_> {
+    let held: Vec<_> = keys
+        .iter()
+        .map(|pk| HeldKey {
+            key_id: key_id(pk),
+            algorithm: 2,
+            public_key: pk,
+        })
+        .collect();
+    SignatureInputs::new(held.iter().map(|k| k.key_id).collect(), held)
+}
+fn writer_key(trust: &Trust, writer: &str) -> Result<Vec<u8>> {
+    hex::decode(trust.get(writer).context("unknown actor")?).context("malformed public key")
+}
+fn commit<W: std::io::Write>(w: &mut SegmentWriter<W>, key: &Key) -> Result<()> {
+    w.add_signed_commit_with_mode(
+        &[SigningKeyRef::Composite(&key.commits)],
+        CompositeSigning::Deterministic,
+    )?;
+    Ok(())
+}
+fn inventory_graph(crate_id: &str) -> String {
+    format!("urn:dock:inventory:{crate_id}")
+}
+fn audience_id(crate_id: &str) -> [u8; 32] {
+    *blake3::hash(crate_id.as_bytes()).as_bytes()
+}
+/// Seal the shipper's original for these recipient seeds as one publisher-signed segment.
+pub fn seal(crate_id: &str, original: &str, recipients: &[[u8; 32]], key: &Key) -> Result<Vec<u8>> {
+    let secrets: Vec<_> = recipients
+        .iter()
+        .map(RecipientSecretKey::from_seed)
+        .collect();
+    let randomness = secrets
+        .iter()
+        .map(|_| {
+            let mut b = [0; 64];
+            getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("system randomness: {e}"))?;
+            Ok(b)
+        })
+        .collect::<Result<Vec<[u8; 64]>>>()?;
+    let wraps: Vec<_> = secrets
+        .iter()
+        .zip(&randomness)
+        .map(|(s, r)| WrapRecipient {
+            public: s.public_key(),
+            randomness: r,
+        })
+        .collect();
+    let segment_key = SegmentKey::from_bytes(secret()?);
+    let id = audience_id(crate_id);
+    let mut w = RecipientWriter::new(Vec::new())?;
+    w.add_audience(Audience {
+        id,
+        context: SEAL_CONTEXT,
+        key: &segment_key,
+        recipients: &wraps,
+    })?;
+    let mut rdf = RdfFold::default();
+    let graph = rdf.intern_term(Term::Iri(inventory_graph(crate_id).into()))?;
+    let subject = rdf.intern_term(Term::Iri(format!("urn:dock:{crate_id}").into()))?;
+    let predicate = rdf.intern_term(Term::Iri("urn:dock:original".into()))?;
+    let datatype = rdf.intern_term(Term::Iri(XSD_STRING.into()))?;
+    let object = rdf.intern_term(Term::Typed {
+        lexical: original.to_owned().into(),
+        datatype,
+    })?;
+    rdf.add_line(Line::Quad([subject, predicate, object], Some(graph)))?;
+    let mut used = 0;
+    w.add_private_rdf(&id, &rdf, || {
+        used += 1;
+        Ok(used - 1)
+    })?;
+    w.add_signed_commit_with_mode(
+        &[SigningKeyRef::Composite(&key.commits)],
+        CompositeSigning::Deterministic,
+    )?;
+    Ok(w.into_inner())
+}
+/// Verify a package under the public trust keys, then open its sealed inventory with a recipient seed.
+pub fn open_sealed(bytes: &[u8], trust: &Trust, seed: &[u8; 32]) -> Result<(Holon, Sealed)> {
+    let id = RecipientSecretKey::from_seed(seed)
+        .public_key()
+        .identifier();
+    let inputs = SealingInputs::new(&[], &[RecipientInput { suite: 1, id, seed }])
+        .map_err(|e| anyhow::anyhow!("recipient credential refused: {e:?}"))?;
+    let (h, g) = decode(bytes, Some(trust), Some(&inputs))?;
+    if !h.sealed {
+        return Ok((h, Sealed::Absent));
+    }
+    let graph = inventory_graph(&h.release.asset.id);
+    let term = |id| g.rdf.term(id);
+    let originals: Vec<_> = g
+        .rdf
+        .lines()
+        .filter_map(|line| match line {
+            Line::Quad([_, p, o], Some(graph_id))
+                if matches!(term(graph_id), Some(Term::Iri(i)) if i.as_ref() == graph)
+                    && matches!(term(p), Some(Term::Iri(i)) if i.as_ref() == "urn:dock:original") =>
+            {
+                match term(o) {
+                    Some(Term::Typed { lexical, .. }) => Some(lexical.to_string()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect();
+    let opened = match <[String; 1]>::try_from(originals) {
+        Ok([original]) => Sealed::Opened(original),
+        Err(none) if none.is_empty() => Sealed::Unavailable,
+        Err(_) => bail!("sealed inventory holds more than one original"),
+    };
+    Ok((h, opened))
+}
+pub fn sign(c: Command, key: &Key) -> Result<Signed> {
+    let sig = key.requests.sign(&serde_json::to_vec(&c)?);
     Ok(Signed {
         command: c,
         signature: hex::encode(sig.to_bytes()),
     })
 }
 pub fn verify(s: &Signed, trust: &Trust) -> Result<()> {
-    let pk = trust.get(&s.command.actor).context("unknown actor")?;
+    let public = writer_key(trust, &s.command.actor)?;
+    let ed25519: [u8; 32] = public
+        .get(composite::PUBLIC_KEY_LENGTH - 32..)
+        .and_then(|tail| tail.try_into().ok())
+        .context("malformed public key")?;
     let bytes: [u8; 64] = hex::decode(&s.signature)?
         .try_into()
         .map_err(|_| anyhow::anyhow!("invalid signature length"))?;
-    VerifyingKey::from_bytes(pk)?.verify_strict(
+    VerifyingKey::from_bytes(&ed25519)?.verify_strict(
         &serde_json::to_vec(&s.command)?,
         &Signature::from_bytes(&bytes),
     )?;
@@ -57,7 +236,7 @@ fn segment(
     object: &str,
     links: &[(String, String, String)],
     blobs: &[(&str, &[u8])],
-    key: &SigningKey,
+    key: &Key,
 ) -> Result<Vec<u8>> {
     let mut w = SegmentWriter::new(Vec::new())?;
     let mut rdf = RdfFold::default();
@@ -71,7 +250,7 @@ fn segment(
     for &(media, bytes) in blobs {
         w.add_blob(bytes, Some(media))?;
     }
-    w.add_signed_commit(&[SigningKeyRef::Ed25519(key)])?;
+    commit(&mut w, key)?;
     Ok(w.into_inner())
 }
 pub fn release(
@@ -79,7 +258,7 @@ pub fn release(
     wasm: &[u8],
     shapes: &str,
     operations: Vec<String>,
-    key: &SigningKey,
+    key: &Key,
 ) -> Result<Vec<u8>> {
     let desc = Release {
         asset,
@@ -112,7 +291,7 @@ pub fn release(
         key,
     )
 }
-pub fn append(receipt: &Receipt, key: &SigningKey) -> Result<Vec<u8>> {
+pub fn append(receipt: &Receipt, key: &Key) -> Result<Vec<u8>> {
     let id = &receipt.request.command.id;
     let links = vec![
         (
@@ -142,12 +321,16 @@ pub fn append(receipt: &Receipt, key: &SigningKey) -> Result<Vec<u8>> {
     )
 }
 pub fn read(bytes: &[u8], trust: &Trust) -> Result<Holon> {
-    let (holon, _) = decode(bytes, Some(trust))?;
+    let (holon, _) = decode(bytes, Some(trust), None)?;
     Ok(holon)
 }
 
 // Only the developer inspector can project claims without supplying trust.
-fn decode<'a>(bytes: &'a [u8], trust: Option<&Trust>) -> Result<(Holon, RdfGraph<'a>)> {
+fn decode<'a>(
+    bytes: &'a [u8],
+    trust: Option<&Trust>,
+    sealing: Option<&'a SealingInputs>,
+) -> Result<(Holon, RdfGraph<'a>)> {
     ensure!(
         bytes.len() <= PACKAGE_LIMIT,
         "package exceeds 16 MiB teaching profile"
@@ -168,18 +351,9 @@ fn decode<'a>(bytes: &'a [u8], trust: Option<&Trust>) -> Result<(Holon, RdfGraph
         detect_generation_with_capacity(bytes, limits.detection)? == Some(Generation::Second),
         "GTS generation 2 required"
     );
-    let held: Vec<_> = trust
-        .into_iter()
-        .flat_map(|keys| keys.values())
-        .map(|pk| HeldKey {
-            key_id: key_id(pk),
-            algorithm: 1,
-            public_key: pk,
-        })
-        .collect();
-    let inputs = SignatureInputs::new(held.iter().map(|k| k.key_id).collect(), held);
-    let ReadGraph::Second(g) = read_with_limits_and_signature_inputs(bytes, limits, &inputs)?
-    else {
+    let keys = trust.map(public_keys).transpose()?.unwrap_or_default();
+    let inputs = signature_inputs(&keys);
+    let ReadGraph::Second(g) = read_with_inputs(bytes, limits, &inputs, sealing)? else {
         bail!("GTS generation 2 required")
     };
     ensure!(
@@ -191,8 +365,7 @@ fn decode<'a>(bytes: &'a [u8], trust: Option<&Trust>) -> Result<(Holon, RdfGraph
         matches!(
             g.end,
             FileEnd::AtValidCommit | FileEnd::AtAuthenticatedCommit
-        ) && g.left_out == 0
-            && g.invalid_commits.is_empty()
+        ) && g.invalid_commits.is_empty()
             && g.frame_failures.is_empty()
             && g.segment_durability
                 .iter()
@@ -200,8 +373,14 @@ fn decode<'a>(bytes: &'a [u8], trust: Option<&Trust>) -> Result<(Holon, RdfGraph
         "incomplete or invalid package (GTS end: {:?})",
         g.end
     );
-    check_layout(&g)?;
-    let h = project(&g)?;
+    let sealed_frames = check_layout(&g)?;
+    // A reader without the segment key leaves exactly the sealed frames unopened.
+    ensure!(
+        g.left_out == 0 || g.left_out == sealed_frames,
+        "incomplete package: {} frames left out",
+        g.left_out
+    );
+    let h = project(&g, sealed_frames > 0)?;
     if let Some(keys) = trust {
         authenticate(&g, &h, keys)?;
     }
@@ -209,35 +388,60 @@ fn decode<'a>(bytes: &'a [u8], trust: Option<&Trust>) -> Result<(Holon, RdfGraph
 }
 
 // PurRDF returns verified inline blobs in file order. Check their segment
-// boundaries before assigning the publisher's release or a port's receipt.
-fn check_layout(g: &RdfGraph<'_>) -> Result<()> {
+// boundaries before assigning the publisher's release or a port's receipt. The
+// release is segment 0. An optional recipient-sealed inventory follows it, and
+// each later segment carries one receipt. Returns the number of sealed frames.
+fn check_layout(g: &RdfGraph<'_>) -> Result<u64> {
     let segs = &g.segment_authentication;
-    ensure!(
-        !segs.is_empty() && g.blobs.len() == segs.len() + 2,
-        "unexpected package layout"
-    );
     let mut groups = g.frame_wire.chunk_by(|a, b| a.segment == b.segment);
     let mut signed = g.signatures.iter().filter(|s| !s.checks.is_empty());
+    let sealed_kind = |f: &FrameWireResult| {
+        matches!(
+            f.frame_type.and_then(FrameType::from_code),
+            Some(FrameType::Keys | FrameType::Sealed)
+        )
+    };
+    let mut sealed_frames = 0;
+    let mut blobs = 0;
     for (i, seg) in segs.iter().enumerate() {
         let frames = groups.next().context("missing segment frames")?;
         let (commit, data) = frames.split_last().context("empty segment")?;
         let signature = signed.next().context("missing signed commit")?;
+        let carries_seal = data.iter().any(sealed_kind);
+        ensure!(
+            !carries_seal || i == 1,
+            "unexpected sealed frames in segment {i}"
+        );
+        let count = data
+            .iter()
+            .filter(|f| f.frame_type == Some(FrameType::Sealed as u64))
+            .count();
+        sealed_frames += count as u64;
+        let expected_blobs = match (i, carries_seal) {
+            (0, _) => 3,
+            (_, true) => 0,
+            _ => 1,
+        };
+        blobs += expected_blobs;
         ensure!(
             commit.segment == seg.segment
                 && commit.frame_type == Some(FrameType::Commit as u64)
                 && signature.offset == commit.offset
                 && signature.checks.len() == 1
-                && signature.checks[0].algorithm == 1
+                && signature.checks[0].algorithm == 2
                 && !matches!(signature.checks[0].status, SignatureStatus::Invalid(_))
-                && data.iter().all(|f| matches!(
-                    f.frame_type.and_then(FrameType::from_code),
-                    Some(FrameType::Terms | FrameType::Quads | FrameType::Blob)
-                ))
+                && data.iter().all(|f| carries_seal == sealed_kind(f)
+                    && (carries_seal
+                        || matches!(
+                            f.frame_type.and_then(FrameType::from_code),
+                            Some(FrameType::Terms | FrameType::Quads | FrameType::Blob)
+                        )))
+                && (count > 0) == carries_seal
                 && data
                     .iter()
                     .filter(|f| f.frame_type == Some(FrameType::Blob as u64))
                     .count()
-                    == if i == 0 { 3 } else { 1 },
+                    == expected_blobs,
             "unexpected Dock frame layout in segment {i}"
         );
         for f in frames {
@@ -251,10 +455,21 @@ fn check_layout(g: &RdfGraph<'_>) -> Result<()> {
         }
     }
     ensure!(
-        groups.next().is_none() && signed.next().is_none(),
-        "unexpected trailing frames or signatures"
+        !segs.is_empty()
+            && g.blobs.len() == blobs
+            && groups.next().is_none()
+            && signed.next().is_none(),
+        "unexpected package layout, trailing frames or signatures"
     );
-    Ok(())
+    Ok(sealed_frames)
+}
+
+// Without the segment key, exactly the sealed frames stay unopened.
+fn unopened_sealed(g: &RdfGraph<'_>) -> u64 {
+    g.frame_wire
+        .iter()
+        .filter(|f| f.frame_type == Some(FrameType::Sealed as u64))
+        .count() as u64
 }
 
 fn authenticate(g: &RdfGraph<'_>, h: &Holon, trust: &Trust) -> Result<()> {
@@ -265,14 +480,15 @@ fn authenticate(g: &RdfGraph<'_>, h: &Holon, trust: &Trust) -> Result<()> {
                 .all(|s| s.authenticity == Authenticity::Authenticated),
         "package signatures do not authenticate under the supplied trust keys"
     );
-    let writers = std::iter::once("publisher").chain(h.history.iter().map(|r| r.writer.as_str()));
+    let writers = std::iter::once("publisher")
+        .chain(h.sealed.then_some("publisher"))
+        .chain(h.history.iter().map(|r| r.writer.as_str()));
     for (writer, signature) in writers.zip(g.signatures.iter().filter(|s| !s.checks.is_empty())) {
-        let pk = trust
-            .get(writer)
+        let pk = writer_key(trust, writer)
             .with_context(|| format!("unknown package writer {writer:?}"))?;
         let check = &signature.checks[0];
         ensure!(
-            check.authenticated && check.key_id == key_id(pk),
+            check.authenticated && check.key_id == key_id(&pk),
             "wrong writer for {writer:?}"
         );
     }
@@ -282,7 +498,7 @@ fn authenticate(g: &RdfGraph<'_>, h: &Holon, trust: &Trust) -> Result<()> {
     Ok(())
 }
 
-fn project(g: &RdfGraph<'_>) -> Result<Holon> {
+fn project(g: &RdfGraph<'_>, sealed: bool) -> Result<Holon> {
     let segs = &g.segment_authentication;
     let blob = |i: usize, m: &str| -> Result<&[u8]> {
         let b = g.blobs.get(i).context("missing package blob")?;
@@ -301,8 +517,8 @@ fn project(g: &RdfGraph<'_>) -> Result<Holon> {
     let mut head = release_id.clone();
     let mut state = BTreeMap::new();
     let mut history = Vec::new();
-    for (i, segment) in segs.iter().enumerate().skip(1) {
-        let r: Receipt = serde_json::from_slice(blob(i + 2, RECEIPT)?)?;
+    for (i, segment) in segs.iter().enumerate().skip(1 + usize::from(sealed)) {
+        let r: Receipt = serde_json::from_slice(blob(i + 2 - usize::from(sealed), RECEIPT)?)?;
         ensure!(
             r.subject == release.asset.id && r.previous == head && r.release == release_id,
             "broken application history at {i}"
@@ -323,6 +539,7 @@ fn project(g: &RdfGraph<'_>) -> Result<Holon> {
         head,
         state,
         history,
+        sealed,
     })
 }
 
@@ -346,7 +563,7 @@ pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     save(path, &serde_json::to_vec(value)?)
 }
 
-pub fn offer(prefix: &[u8], s: &Signed, key: &SigningKey) -> Result<Vec<u8>> {
+pub fn offer(prefix: &[u8], s: &Signed, key: &Key) -> Result<Vec<u8>> {
     let document = serde_json::to_vec(&(digest(prefix), s))?;
     let mut bytes = prefix.to_vec();
     bytes.extend(segment(
@@ -361,16 +578,8 @@ pub fn offer(prefix: &[u8], s: &Signed, key: &SigningKey) -> Result<Vec<u8>> {
 }
 pub fn open_offer(bytes: &[u8], w: &crate::store::World) -> Result<Signed> {
     ensure!(bytes.len() <= 16 * 1024 * 1024, "oversize offer");
-    let held: Vec<_> = w
-        .trust
-        .values()
-        .map(|pk| HeldKey {
-            key_id: key_id(pk),
-            algorithm: 1,
-            public_key: pk,
-        })
-        .collect();
-    let inputs = SignatureInputs::new(held.iter().map(|k| k.key_id).collect(), held);
+    let keys = public_keys(&w.trust)?;
+    let inputs = signature_inputs(&keys);
     let ReadGraph::Second(g) = read_with_signature_inputs(bytes, ReadCapacity::default(), &inputs)?
     else {
         bail!("expected GTS v2")
@@ -378,7 +587,7 @@ pub fn open_offer(bytes: &[u8], w: &crate::store::World) -> Result<Signed> {
     let last = g.blobs.last().context("empty offer")?;
     ensure!(
         g.end == FileEnd::AtAuthenticatedCommit
-            && g.left_out == 0
+            && g.left_out == unopened_sealed(&g)
             && g.invalid_commits.is_empty()
             && last.media_type.as_deref() == Some("application/vnd.dock.offer+json"),
         "invalid offer envelope"
@@ -399,7 +608,7 @@ pub fn open_offer(bytes: &[u8], w: &crate::store::World) -> Result<Signed> {
     ensure!(
         check.checks.len() == 1
             && check.checks[0].authenticated
-            && check.checks[0].key_id == key_id(&w.trust[&c.actor]),
+            && check.checks[0].key_id == key_id(&writer_key(&w.trust, &c.actor)?),
         "wrong offer signer"
     );
     if !w.index.done.contains_key(&c.id) {

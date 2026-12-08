@@ -1,7 +1,6 @@
 include secure-tender lot-03 sender-lot-03 merchant hand-jewellery-to-dock
 act --port rotterdam --as merchant request-inventory lot-03
 expect merchant last-inventory-request sealed-inventory-unavailable
-act --port rotterdam --as sender-lot-03 disclose-source lot-03 observer
 act --port rotterdam --as observer request-inventory lot-03
 expect observer last-inventory-request inventory-access-denied
 act --port rotterdam --as customs-rotterdam clear-export lot-03
