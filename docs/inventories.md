@@ -6,13 +6,14 @@ The dock needs enough information to select a crane. The lending museum needs to
 
 The teaching fixture contains item references, descriptions, quantities, a currency and unit values in minor currency units. Compilation freezes that input. Recreation provisions an original at the shipper’s workstation with a fresh random salt, the voyage identity, crate, shipper and release. The shipper’s CLI hashes the serialized original with BLAKE3 and signs a declaration containing that commitment. Recreation also seals the same original into the crate’s file as one GTS v2 P8 segment, signed by the publisher and written directly after the release. The segment holds a single private RDF statement in the named graph `urn:dock:inventory:CRATE`, whose object is the original’s JSON text, so that an opener recomputes the commitment byte for byte. [Inventory fixture](../templates/inventories/lot-03.json) · [Commitment and opener](../src/inventory.rs) · [Sealing and layout](../src/package.rs)
 
-Each restricted crate has its own audience: its shipper, its named consignee, `customs-rotterdam` and `customs-felixstowe`. Recreation generates one recipient seed per actor under `credentials/recipients/`. A seed is distinct from the actor’s Ed25519 signing key. The signing key authorizes decisions. The seed only unwraps a segment key. A fresh random segment key encrypts each crate’s inventory and is never stored.
+Each restricted crate has its own audience: its shipper, its named consignee, `customs-rotterdam` and `customs-felixstowe`. Recreation generates one recipient seed per actor under `credentials/recipients/`. A seed is distinct from the actor’s composite ML-DSA-65 and Ed25519 signing credential. The signing credential authorizes decisions. The seed only unwraps a segment key. A fresh random segment key encrypts each crate’s inventory and is never stored.
 
 | Evidence or authority | Who has it in this example | What can be established |
 |---|---|---|
 | Public handling history | A reader with the run’s public verification keys and the package | The declared commitment, signed history and handling outcome can be verified. The sealed segment appears as frames of type `Keys` and `Sealed` with no readable content. A browser’s public view selects fewer fields. |
 | Sealed inventory | That crate’s shipper, consignee and the two customs agents, each with its own recipient seed | The item list, quantities and valuation, opened from the same copied file without the shipper’s workstation. The commitment recomputed from the opened original matches the signed declaration, and the original names the crate, shipper, release and voyage. |
 | Shipper’s original | The assigned shipper at its workstation | The authoring source that produces the signed commitment. A declaration over a changed original no longer matches the sealed inventory, and recipients refuse the opening. |
+| Deliberate disclosure | One named observer outside the sealed audience, shown that revision by the shipper | A signed disclosure permits reading the workstation original with `dock source-inventory`. It does not add the observer to the sealed audience and opens nothing in the package. A changed commitment requires fresh disclosure. |
 | Custody | The holder named after acceptance of a specific signed offer | The holder can exercise the handling authority allowed at that stage. Possession alone supplies no inventory opening. |
 | Customs clearance | The customs agent for the relevant port | Export or import clearance depends on the applicable policy and available evidence. Customs does not yet record an opened inventory in its decision, so these crates still receive a hold. |
 
@@ -20,7 +21,7 @@ An unavailable private inventory and an authenticated empty inventory are differ
 
 ## Open one copied crate
 
-Prepare a fresh run after compiling. The script has the merchant and an observer ask for the travelling inventory. Neither request opens it, because requesting is a recorded decision and opening needs a recipient seed.
+Prepare a fresh run after compiling. The `inventory-audience` script has the merchant and an observer ask for the travelling inventory. Neither request opens it, because requesting is a recorded decision and opening needs a recipient seed. The `insider-disclosure` script adds a signed disclosure of the workstation original to the observer.
 
 ```sh
 dock recreate north-sea --run audience

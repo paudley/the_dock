@@ -27,7 +27,7 @@ The transfer in the diagram moves files through a shared voyage directory on one
 | Subject and selected release | The publisher signs the first segment. Its manifest identifies the subject, role, facts and labels. The authenticated first head identifies the release. The run supplies the trusted publisher key. |
 | Operation and interface | RDF links the subject to a named operation, its module digest, input shape and output shape. The package carries the WASM, Turtle shapes and an operation list. The host uses the manifest and its own calling convention to invoke an export. |
 | Units and argument meanings | The guest interface uses four signed 64-bit integers and returns a 32-bit decision code. The shared shapes constrain the RDF structure. The role-specific guest and host code supply the argument order and meanings, such as °C or kilograms. |
-| Authority to act | The embedded command bears the actor’s Ed25519 signature. The run supplies trusted actor keys. The host checks actor, port, role or assignment and stage for the requested action. Listing an operation makes it discoverable. Exercising it requires that separate authority. |
+| Authority to act | The embedded command bears the actor’s composite ML-DSA-65 and Ed25519 signature. The run supplies trusted actor keys. The host checks actor, port, role or assignment and stage for the requested action. Listing an operation makes it discoverable. Exercising it requires that separate authority. |
 | What changed and why | A port signs each appended segment. Its receipt carries the command, subject, release, preceding head, simulated minute, policy name, outcome, evidence and field changes. An action involving several holons can leave a receipt in each one. |
 | Scope of a conclusion | The crate’s decision may cite another holon’s head. Full inspection of that other participant’s guest inputs can require its package too. The policy name is a Dock identifier. Reproducing host authorization requires the applicable host rules and trust context. |
 
@@ -58,7 +58,7 @@ These fields come from the museum crate’s export receipt in `mixed-clearance`.
   "evidence": { "loan-ready": "true" },
   "changes": {
     "customs": "held",
-    "hold-reason": "missing GTS v2 P8 recipient-sealed inventory"
+    "hold-reason": "customs does not yet open the recipient-sealed inventory"
   }
 }
 ```
