@@ -17,11 +17,11 @@ dock act --run class --port rotterdam --as rotterdam --id cool-offer assess-load
 dock explain lot-01 --run class --decision warm-offer
 ```
 
-**Compare.** The first receipt records `temperature-guarantee-mismatch`. The second records `admissible`. The four guest arguments are the required minimum, required maximum, offered minimum and offered maximum. The first two bounds come from the crate’s release. A proposal can be assessed before there is a booking. Neither assessment applied power, measured temperature or packed the crate. [Crate guest](../guests/crate.wat)
+**Compare.** The first receipt records `temperature-guarantee-mismatch`. The second records `admissible`. The four guest arguments are the required minimum, required maximum, offered minimum and offered maximum. The first two bounds come from the crate’s release. A proposal can be assessed before there is a booking. Neither assessment applied power, measured temperature or packed the crate. Leave the `class` run running; the next exercise uses it. [Crate guest](../guests/crate.wat)
 
 ## Whose weight does the signature establish?
 
-The repair-parts shipper declares 2,100 kg. The destination measures 2,400 kg. Predict which port will first hold the crate. Then compare the two ports’ receipts on the **same crate**.
+The repair-parts shipper declares 2,100 kg. The destination measures 2,400 kg. Predict which port will first hold the crate. Then compare the two ports’ receipts on the **same crate**. This exercise continues the `class` run from the first exercise. If that run has stopped, start it again with `dock start --run class` before the first command.
 
 ```sh
 dock scenario discrepancy --run class
@@ -46,7 +46,7 @@ dock explain lot-03 --decision release-import --run vault
 dock stop --run vault
 ```
 
-**Compare.** Both receipts bind the crate, the shipper’s signed declaration and the same inventory commitment and release. The actor, writer and policy differ, and each records its own `inventory-recipient`. Felixstowe did not copy Rotterdam’s answer. It opened the arrived package with its own credential and repeated the match. Now predict the result if `credentials/recipients/customs-felixstowe.seed` is replaced with other bytes before the destination decision. Try it in a fresh run and read the hold reason. What does the public site show, and what does a copy of the package reveal? [Customs checks](inventories.md#what-customs-decides)
+**Compare.** Both receipts bind the crate, the shipper’s signed declaration and the same inventory commitment and release. The actor, writer and policy differ, and each records its own `inventory-recipient`. Felixstowe did not copy Rotterdam’s answer. It opened the arrived package with its own credential and repeated the match. Now predict the result if `credentials/recipients/customs-felixstowe.seed` is replaced with other bytes before the destination decision. Try it in a fresh run and read the hold reason. The scenario then stops with `Error: scenario unload line 5` and `dock scenario jewellery` exits with status 1. That exit status is the expected result: the scenario’s final `expect` asserts a release that customs withheld. Read the hold with `dock explain lot-03 --decision release-import --run NAME`, not the exit status. What does the public site show, and what does a copy of the package reveal? [Customs checks](inventories.md#what-customs-decides)
 
 ## What changes when one requirement changes?
 
