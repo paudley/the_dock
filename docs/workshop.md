@@ -33,6 +33,21 @@ dock stop --run class
 
 **Compare.** Rotterdam accepts a properly scoped shipper declaration with a positive gross mass. Felixstowe sees the declaration and a weighing. On the second receipt, find `signed-declaration`, `declared-kg`, `observed-kg` and the policy name. The original signature still verifies. What would an inspector need before concluding that the shipper *intended* to misstate the weight? The simulation provides the mismatch and its consequence. It supplies no evidence of intent. [Discrepancy script](../scenarios/discrepancy.dock) · [Customs operations](../guests/customs.wat)
 
+## Does the second port take the first port’s word?
+
+Run the jewellery voyage in its own run and compare the two customs receipts for the same crate.
+
+```sh
+dock recreate north-sea --run vault
+dock start --run vault
+dock scenario jewellery --run vault
+dock explain lot-03 --decision clear-export --run vault
+dock explain lot-03 --decision release-import --run vault
+dock stop --run vault
+```
+
+**Compare.** Both receipts bind the crate, the shipper’s signed declaration and the same inventory commitment and release. The actor, writer and policy differ, and each records its own `inventory-recipient`. Felixstowe did not copy Rotterdam’s answer. It opened the arrived package with its own credential and repeated the match. Now predict the result if `credentials/recipients/customs-felixstowe.seed` is replaced with other bytes before the destination decision. Try it in a fresh run and read the hold reason. What does the public site show, and what does a copy of the package reveal? [Customs checks](inventories.md#what-customs-decides)
+
 ## What changes when one requirement changes?
 
 Here both classes run the same power failure. The only planned input change is the lettuce exposure allowance. Use a disposable directory so both the original checkout and the two histories are available for comparison. These commands use Python 3 and the release binary already built in the checkout. Run the block in one shell.

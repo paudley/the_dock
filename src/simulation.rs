@@ -1,6 +1,6 @@
 use crate::{
     guest::Guests,
-    inventory,
+    inventory::{self, Gap},
     model::*,
     package,
     store::{self, Positions, Receipts, World},
@@ -277,7 +277,6 @@ impl Action<'_> {
             .map(|v| v.parse::<i64>())
             .transpose()?;
 
-        let loan_ready = !a.facts.contains_key("loan") || h.field("loan") == "accepted";
         self.policy = self.h(&c.actor)?.asset().label("policy")?.into();
         self.cite(id, &c.actor)?;
         let inputs = if export {
@@ -292,30 +291,14 @@ impl Action<'_> {
         };
         let decision = self.call(&c.actor, &c.op, inputs)?;
         let hold = if inventory::restricted(&a) {
-            // This reader provides no authenticated recipient opening. A signed
-            // commitment or a workstation disclosure cannot supply that evidence.
-            let admitted = self.call(
-                &c.actor,
-                "inspect-inventory",
-                [1, 0, i64::from(loan_ready), 0],
-            )? == 0;
-            ensure!(
-                !admitted,
-                "customs guest admitted a missing required inventory"
-            );
-            self.evidence(
-                id,
-                "inventory-commitment",
-                d.inventory_commitment
-                    .as_ref()
-                    .context("missing commitment")?,
-            )?;
-            self.evidence(id, "loan-ready", loan_ready)?;
-            Some(SEAL_GAP)
-        } else if decision != 0 {
-            Some("declaration does not match import evidence")
+            self.inspect_inventory(id, d)?
         } else {
             None
+        };
+        let hold = match hold {
+            Some(reason) => Some(reason),
+            None if decision != 0 => Some("declaration does not match import evidence"),
+            None => None,
         };
         if let Some(reason) = hold {
             self.change(id, "hold-reason", reason)?;
@@ -345,6 +328,89 @@ impl Action<'_> {
         }
 
         Ok(c.op.clone())
+    }
+
+    /// This station opens the carried inventory with its own recipient credential, binds it to
+    /// the signed declaration and applies its inventory rule. Returns the public hold reason, if any.
+    fn inspect_inventory(&mut self, id: &str, d: &Declaration) -> Result<Option<&'static str>> {
+        let actor = self.c().actor.clone();
+        let commitment = d
+            .inventory_commitment
+            .clone()
+            .context("missing commitment")?;
+        let a = self.h(id)?.asset().clone();
+        let bytes = self.w.package_bytes(id)?;
+        let seed = self.w.recipient_seed(&actor)?;
+        let gap = inventory::review(&bytes, &self.w.trust, seed.as_ref(), d)?;
+        let papers = if a.facts.contains_key("loan") {
+            Some(self.loan_papers(id, &commitment)?)
+        } else {
+            None
+        };
+        let loan_ready = papers.as_ref().is_none_or(Option::is_some);
+        let opened = !matches!(
+            gap,
+            Some(Gap::Absent | Gap::NoCredential | Gap::Unavailable)
+        );
+        let admitted = self.call(
+            &actor,
+            "inspect-inventory",
+            [
+                1,
+                i64::from(opened),
+                i64::from(loan_ready),
+                i64::from(gap.is_none()),
+            ],
+        )? == 0;
+        let release = self.h(id)?.release_id.clone();
+        self.evidence(id, "inventory-commitment", &commitment)?;
+        self.evidence(id, "inventory-release", release)?;
+        self.evidence(id, "inventory-recipient", &actor)?;
+        self.evidence(id, "inventory-check", gap.map_or("bound", Gap::check))?;
+        self.evidence(id, "loan-ready", loan_ready)?;
+        if let Some(Some((offer, acceptance))) = papers {
+            self.evidence(id, "loan-authorization", offer)?;
+            self.evidence(id, "loan-acceptance", acceptance)?;
+        }
+        Ok(match gap {
+            Some(gap) => Some(gap.reason()),
+            None if !loan_ready => Some(LOAN_GAP),
+            None if !admitted => Some(POLICY_GAP),
+            None => None,
+        })
+    }
+
+    /// The lender's authorization and the borrower's acceptance of this inventory revision, as
+    /// the signed command IDs recorded in the crate's history.
+    fn loan_papers(&mut self, id: &str, commitment: &str) -> Result<Option<(String, String)>> {
+        let h = self.h(id)?;
+        let (lender, borrower) = (h.asset().label("shipper")?, h.asset().label("consignee")?);
+        let covers = |r: &Receipt| {
+            r.request.command.inventory_reference.as_deref() == Some(commitment)
+                && r.evidence
+                    .get("inventory-commitment")
+                    .is_some_and(|v| v == commitment)
+        };
+        let Some(offer) = h.history.iter().rev().find(|r| {
+            r.request.command.op == "authorize-loan"
+                && r.request.command.actor == lender
+                && covers(r)
+        }) else {
+            return Ok(None);
+        };
+        let offer = &offer.request.command.id;
+        Ok(h.history
+            .iter()
+            .rev()
+            .find(|r| {
+                r.request.command.op == "accept-loan"
+                    && r.request.command.actor == borrower
+                    && r.request.command.args.first() == Some(offer)
+                    && r.evidence.get("authorization") == Some(offer)
+                    && covers(r)
+            })
+            .filter(|_| h.field("loan") == "accepted")
+            .map(|r| (offer.clone(), r.request.command.id.clone())))
     }
 
     fn declared_reference(&mut self, c: &Command) -> Result<String> {

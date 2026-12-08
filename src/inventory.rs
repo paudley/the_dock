@@ -190,6 +190,85 @@ pub fn show(dir: &Path, id: &str, actor: &str) -> Result<serde_json::Value> {
         serde_json::json!({"source":"shipper-workstation","crate":id,"commitment":commitment,"currency":original.contents.currency,"total_value_minor":original.contents.value()?,"items":original.contents.items}),
     )
 }
+/// Why a customs station cannot rely on a crate's sealed inventory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gap {
+    /// The package carries no sealed inventory.
+    Absent,
+    /// The station holds no recipient credential.
+    NoCredential,
+    /// The sealed frames are authentic but this credential does not open them.
+    Unavailable,
+    /// The opened inventory does not match the signed declaration.
+    Mismatch,
+}
+impl Gap {
+    /// The value a decision receipt records for this outcome. It names no private content.
+    pub const fn check(self) -> &'static str {
+        match self {
+            Self::Absent => "absent",
+            Self::NoCredential => "no-credential",
+            Self::Unavailable => "unavailable",
+            Self::Mismatch => "mismatch",
+        }
+    }
+    /// The public hold reason. It names no item, count or price.
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::Absent => "customs holds the crate because it carries no sealed inventory",
+            Self::NoCredential => {
+                "customs holds the crate because this station has no recipient credential"
+            }
+            Self::Unavailable => {
+                "customs holds the crate because its recipient credential does not open the sealed inventory"
+            }
+            Self::Mismatch => {
+                "customs holds the crate because the opened inventory differs from the signed declaration"
+            }
+        }
+    }
+}
+/// A customs station's own check of a copied package against the shipper's signed declaration.
+/// `seed` is that station's recipient credential, or `None` when it holds none. The commitment
+/// is recomputed from the opened original, which must name this crate, shipper, release and
+/// voyage. Returns `None` when the opened inventory matches the declaration and `Some` with the
+/// reason customs cannot rely on it.
+///
+/// # Errors
+/// A package that fails verification, a damaged sealed frame, or an original that is not a
+/// valid Dock inventory is an error, never a gap.
+pub fn review(
+    bytes: &[u8],
+    trust: &Trust,
+    seed: Option<&[u8; 32]>,
+    declaration: &Declaration,
+) -> Result<Option<Gap>> {
+    let Some(seed) = seed else {
+        return Ok(Some(if package::read(bytes, trust)?.sealed {
+            Gap::NoCredential
+        } else {
+            Gap::Absent
+        }));
+    };
+    let (h, sealed) = package::open_sealed(bytes, trust, seed)?;
+    let text = match sealed {
+        Sealed::Absent => return Ok(Some(Gap::Absent)),
+        Sealed::Unavailable => return Ok(Some(Gap::Unavailable)),
+        Sealed::Opened(text) => text,
+    };
+    let original: Original =
+        serde_json::from_str(&text).context("sealed inventory is not a Dock original")?;
+    original.contents.value()?;
+    let id = &h.asset().id;
+    let bound = original.subject == *id
+        && original.shipper == h.asset().label("shipper")?
+        && original.release == h.release_id
+        && declaration.crate_id == *id
+        && declaration.inventory_release == original.release
+        && declaration.voyage == original.run
+        && declaration.inventory_commitment.as_deref() == Some(original.commitment()?.as_str());
+    Ok((!bound).then_some(Gap::Mismatch))
+}
 /// Open a copied package's sealed inventory with one recipient credential. The commitment is
 /// recomputed from the opened original and compared with the signed declaration, and the
 /// original must name this crate, its shipper, its release and the declared voyage.
@@ -307,6 +386,89 @@ mod tests {
             format!("{refused:#}").contains("unavailable"),
             "{refused:#}"
         );
+        Ok(())
+    }
+
+    // Customs binds only an inventory that its own credential opens and that matches the signed
+    // declaration. Every other case is a named gap, and damaged bytes are an error.
+    #[test]
+    fn customs_review_names_every_gap_and_binds_only_a_matching_declaration() -> Result<()> {
+        let publisher = package::Key::from_seeds(&package::signing_seeds()?)?;
+        let trust = Trust::from([("publisher".into(), publisher.public())]);
+        let asset = crate_asset();
+        let wasm = wat::parse_str("(module)")?;
+        let released = package::release(asset.clone(), &wasm, "", Vec::new(), &publisher)?;
+        let h = package::read(&released, &trust)?;
+        let original = Original {
+            run: "run".into(),
+            subject: asset.id.clone(),
+            shipper: "sender-lot-09".into(),
+            release: h.release_id.clone(),
+            salt: "00".into(),
+            contents: Contents {
+                currency: "EUR".into(),
+                items: vec![Item {
+                    reference: "ring".into(),
+                    description: "ring".into(),
+                    quantity: 1,
+                    unit_value_minor: 100,
+                }],
+            },
+        };
+        let seeds: Vec<[u8; 32]> = (0..5).map(|_| package::secret()).collect::<Result<_>>()?;
+        let sealed = package::seal(
+            &asset.id,
+            &serde_json::to_string(&original)?,
+            &seeds[..4],
+            &publisher,
+        )?;
+        let package = [released.clone(), sealed].concat();
+        let declaration = Declaration {
+            crate_id: asset.id.clone(),
+            voyage: "run".into(),
+            origin: ORIGIN.into(),
+            destination: DEST.into(),
+            consignee: "buyer".into(),
+            inventory_release: h.release_id.clone(),
+            gross_kg: 90,
+            inventory_commitment: Some(original.commitment()?),
+        };
+        let customs =
+            |bytes: &[u8], seed: Option<&[u8; 32]>, d: &Declaration| review(bytes, &trust, seed, d);
+        assert_eq!(customs(&package, Some(&seeds[2]), &declaration)?, None);
+        assert_eq!(customs(&package, Some(&seeds[3]), &declaration)?, None);
+        assert_eq!(
+            customs(&package, None, &declaration)?,
+            Some(Gap::NoCredential)
+        );
+        assert_eq!(
+            customs(&package, Some(&seeds[4]), &declaration)?,
+            Some(Gap::Unavailable)
+        );
+        assert_eq!(
+            customs(&released, Some(&seeds[2]), &declaration)?,
+            Some(Gap::Absent)
+        );
+        assert_eq!(customs(&released, None, &declaration)?, Some(Gap::Absent));
+        for changed in [
+            Declaration {
+                inventory_commitment: Some("0".repeat(64)),
+                ..declaration.clone()
+            },
+            Declaration {
+                voyage: "other".into(),
+                ..declaration.clone()
+            },
+        ] {
+            assert_eq!(
+                customs(&package, Some(&seeds[2]), &changed)?,
+                Some(Gap::Mismatch)
+            );
+        }
+        let mut damaged = package.clone();
+        *damaged.last_mut().context("empty package")? ^= 1;
+        assert!(customs(&damaged, Some(&seeds[2]), &declaration).is_err());
+        assert!(customs(&damaged, None, &declaration).is_err());
         Ok(())
     }
 }

@@ -1,6 +1,6 @@
 # Present the voyage
 
-“The lender and borrower both signed. The dock took custody of the art. May the ship take it aboard?” Ask for a prediction before showing the manifest. The audience can answer the question from three records in about ten minutes.
+“The lender authorized the loan. The dock took custody of the art. May the ship take it aboard?” Ask for a prediction before showing the manifest. The audience can answer the question from three records in about ten minutes.
 
 For a reading link on the opening slide, cite Patrick Audley and Kurt Cagle. [Lemmas, Lambdas and Lattices for Executable Holons](https://patrickaudley.com/posts/executable-holons.html)
 
@@ -28,13 +28,14 @@ dock explain lot-04 --decision declare --run talk | jq '.receipts[0].request.com
 
 Point to `inventory_commitment`, the consignee and the voyage identifier. The museum attests to one version of its inventory. A person reading the declaration can identify that version without learning the catalogue entries.
 
-**Minute 2–5 · The borrower accepts a loan.** Ask who can speak for the receiving museum and what exactly that person accepted.
+**Minute 2–5 · The lender authorizes, the borrower does not.** Ask who can speak for each museum and what exactly each person signed.
 
 ```sh
-dock explain lot-04 --decision accept-loan --run talk | jq '.receipts[0] | {actor: .request.command.actor, offer: .evidence.authorization, revision: .request.command.inventory_reference, changes}'
+dock explain lot-04 --decision authorize-loan --run talk | jq '.receipts[0] | {actor: .request.command.actor, offer: .request.command.id, revision: .request.command.inventory_reference}'
+dock explain lot-04 --decision accept-loan --run talk
 ```
 
-The actor is `borrowing-museum`, the offer is `loan-to-borrower` and the inventory revision matches the declaration. Ask the room to name the actor that controls export. Now show the historical state at clearance.
+The lender, `sender-lot-04`, signed offer `loan-to-borrower` for the declared inventory revision. The second command finds no acceptance, because `borrowing-museum` never signed one. Ask the room to name the actor that controls export. Now show the historical state at clearance.
 
 **Minute 5–8 · Customs makes an independent decision.**
 
@@ -43,13 +44,13 @@ dock explain lot-04 --decision clear-export --run talk | jq '.receipts[0] | {wri
 dock explain north-star --decision sail --run talk | jq '.receipts[0].evidence | keys'
 ```
 
-The port writer is `rotterdam`. The decision came from `customs-rotterdam`. The receipt records `loan-ready` as true and a hold because customs does not yet open the recipient-sealed inventory. The manifest names the reefer, dry container, lettuce and parts. Have someone point to the two delivered crates on the Felixstowe site, then locate the two held crates in Rotterdam.
+The port writer is `rotterdam`. The decision came from `customs-rotterdam`. The receipt records `inventory-check` as `bound`, so customs opened the inventory and it matched the declaration. It records `loan-ready` as false and a hold for the incomplete loan paperwork. The manifest names the secure container, reefer and dry container. Have someone point to the three delivered crates on the Felixstowe site, then locate the held art in Rotterdam.
 
-**Minute 8–10 · Debrief.** Ask “Which signed fact would you carry forward, and which decision must the next port still make?” The next port can verify the shipper’s declaration and prior decisions on the crates that arrive. Its customs agent applies its own importer and weighing rules. The complete protected crossing is a tracked acceptance case. The current demonstration ends with two deliveries and two holds. [Standards questions](standards.md) · [Protected voyage issue](https://github.com/paudley/the_dock/issues/2)
+**Minute 8–10 · Debrief.** Ask “Which signed fact would you carry forward, and which decision must the next port still make?” The next port can verify the shipper’s declaration and prior decisions on the crates that arrive. Its customs agent opens the inventory again with its own credential and applies its own importer and weighing rules. To show the art complete the crossing, run `museum` in a fresh run and compare the two ports’ receipts for `lot-04`: each names the same declaration, inventory revision, loan authorization and acceptance, and a different actor and policy. [Standards questions](standards.md)
 
 ## Rehearse or recover
 
-- **For a shorter slot**, complete the voyage before the audience arrives. Start with the manifest, take predictions, then show the two museum receipts in reverse order.
+- **For a shorter slot**, complete the voyage before the audience arrives. Start with the manifest, take predictions, then show the two customs receipts for one crate in reverse order.
 - **If a website disconnects**, run `dock start --run talk` again and open the addresses it prints. The CLI can still explain the recorded decisions with the servers stopped.
 - **To keep the rehearsal**, stop it with `dock stop --run talk`. Choose a fresh name for the next performance and use that name consistently. Replaying a whole scenario in a completed run encounters the existing crate stages.
 - **For a different audience**, use the signed weight discrepancy to discuss evidence quality or the museum side impact to distinguish a report, an inspection request and a finding. [Other scenarios](../scenarios/README.md)

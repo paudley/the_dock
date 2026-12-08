@@ -29,12 +29,12 @@ Every template box has a 2,200 kg tare and a 19,000 kg gross limit. A crew may b
 |---|---|---|
 | `declare`, `dispatch` | Assigned shipper | The crate carries a signed declaration. A copy with a signed offer enters Rotterdam receiving. |
 | `receive` | Origin dock watcher | The host verifies the offer, advances the canonical crate to `received` and acknowledges it. A restricted crate retains shipper custody until the named dock accepts an offer. |
-| `clear-export`, `reserve` | Origin customs, then dock manager | Ordinary admitted cargo becomes `export-cleared`, then `at-bay`. A missing restricted inventory yields a signed hold. An accepted restricted crate can still move to secure storage. |
+| `clear-export`, `reserve` | Origin customs, then dock manager | Ordinary admitted cargo becomes `export-cleared`, then `at-bay`. A restricted crate clears only after customs opens its sealed inventory with its own credential, binds it to the declaration and finds the loan paperwork covering that revision. Otherwise the result is a signed hold. A held crate can still move to secure storage. |
 | `start-lift`, `finish-lift`, `stow` | Assigned crew, then dock manager for stowage | The crew and crane become busy. On successful packing, the crate names its container and the container lists its members. The ship books the stowed container. |
 | `sail`, `arrive` | Origin dock, then destination dock | The packages move through the voyage directory into destination arrivals. Departure and arrival are distinct commands. |
 | `reserve`, lift, `release-import`, `deliver` | Destination dock, crew, customs and consignee | Unloading removes the crate from its container. Import release permits delivery. Condition, timeliness and customs status remain individually inspectable. |
 
-A crate’s `stage` answers where it is in handling. Its `customs`, `condition`, `custodian` and `loan` answer different questions. In the mixed run the art is simultaneously received, held for customs, in dock custody and covered by an accepted loan. A folder name alone cannot answer all four questions. [Export](../scenarios/export.dock) · [Packing](../scenarios/pack.dock) · [Crossing](../scenarios/crossing.dock) · [Unloading](../scenarios/unload.dock)
+A crate’s `stage` answers where it is in handling. Its `customs`, `condition`, `custodian` and `loan` answer different questions. In the mixed run the art is simultaneously received, held for customs, in dock custody and covered by a lender’s authorization that the borrower has not accepted. A folder name alone cannot answer all four questions. [Export](../scenarios/export.dock) · [Packing](../scenarios/pack.dock) · [Crossing](../scenarios/crossing.dock) · [Unloading](../scenarios/unload.dock)
 
 ## Commands while the simulation runs
 

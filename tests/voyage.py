@@ -1,6 +1,7 @@
 """Exercise the installed dock binary and its two actual port processes."""
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -63,39 +64,260 @@ class Exercise:
     def origin(self, actor, *args, succeeds=True):
         return self.dock("act", "--port", "rotterdam", "--as", actor, *args, succeeds=succeeds)
 
+    def receipt(self, history, outcome):
+        """The latest receipt in an explained history with this outcome."""
+        return next(r for r in reversed(history["receipts"]) if r["outcome"] == outcome)
+
+    def destination(self, actor, *args, succeeds=True):
+        return self.dock("act", "--port", "felixstowe", "--as", actor, *args, succeeds=succeeds)
+
     def check_mixed(self):
         self.dock("scenario", "mixed-clearance")
-        for crate in ("lot-03", "lot-04"):
-            history = self.state(crate)
-            hold = next(r for r in history["receipts"] if r["outcome"] == "customs-hold")
-            request = next(r["request"] for r in history["receipts"] if r["outcome"] == "declare")
-            commitment = request["command"]["declaration"]["inventory_commitment"]
-            assert len(bytes.fromhex(commitment)) == 32
-            assert hold["evidence"]["inventory-commitment"] == commitment
-            assert hold["evidence"]["signed-declaration"] == request["command"]["id"]
-            assert hold["request"]["command"]["actor"] == "customs-rotterdam"
-            assert history["state"]["custodian"] == "rotterdam"
-        art = self.state("lot-04")
-        loan = next(r for r in art["receipts"] if r["outcome"] == "accept-loan")
-        assert loan["request"]["command"]["actor"] == "borrowing-museum"
-        assert loan["request"]["command"]["inventory_reference"] == art["state"]["inventory-commitment"]
-        assert loan["evidence"]["authorization"] == "loan-to-borrower"
-        assert self.state("north-star")["state"]["containers"] == "box-r box-d"
+        jewels, art = self.state("lot-03"), self.state("lot-04")
+        assert jewels["state"]["stage"] == "delivered" and jewels["state"]["customs"] == "released"
+        self.check_decisions("lot-03")
+        assert self.state("north-star")["state"]["containers"] == "box-s box-r box-d"
+        hold = self.receipt(art, "customs-hold")
+        declare = self.receipt(art, "declare")["request"]["command"]
+        commitment = declare["declaration"]["inventory_commitment"]
+        assert len(bytes.fromhex(commitment)) == 32
+        assert hold["writer"] == "rotterdam" and hold["request"]["command"]["actor"] == "customs-rotterdam"
+        assert hold["evidence"]["inventory-commitment"] == commitment
+        assert hold["evidence"]["signed-declaration"] == declare["id"]
+        assert hold["evidence"]["inventory-check"] == "bound" and hold["evidence"]["loan-ready"] == "false"
+        assert "loan-acceptance" not in hold["evidence"]
+        assert "loan paperwork" in art["state"]["hold-reason"] and art["state"]["custodian"] == "rotterdam"
 
-        assert "refused secure-staging" in self.origin("rotterdam", "reserve", "lot-04", succeeds=False)
-        self.origin("rotterdam", "--id", "return-offer", "offer-custody", "lot-03", "sender-lot-03")
-        assert "outstanding custody offer" in self.origin("sender-lot-03", "take-custody", "lot-03", "old-offer", succeeds=False)
-        assert "no authority" in self.origin("observer", "take-custody", "lot-03", "return-offer", succeeds=False)
-        self.origin("sender-lot-03", "take-custody", "lot-03", "return-offer")
-        self.dock("expect", "lot-03", "stage", "returned")
-        self.dock("expect", "lot-03", "customs", "held")
+        # The held crate may be stored securely but never packed, stowed or sailed.
         self.origin("rotterdam", "reserve", "lot-04")
         self.origin("crew-rotterdam-1", "start-lift", "lot-04", "crane-rotterdam-1", "crew-rotterdam-1")
         assert "only be selected for export packing" in self.origin("crew-rotterdam-1", "finish-lift", "lot-04", "box-a", succeeds=False)
-        self.dock("expect", "lot-04", "stage", "lifting")
         self.origin("crew-rotterdam-1", "finish-lift", "lot-04")
         self.dock("expect", "lot-04", "stage", "secure-stored")
+        assert "cannot reserve a bay" in self.origin("rotterdam", "reserve", "lot-04", succeeds=False)
+        self.origin("rotterdam", "stow", "box-a", succeeds=False)
+        self.origin("rotterdam", "--id", "return-offer", "offer-custody", "lot-04", "sender-lot-04")
+        assert "outstanding custody offer" in self.origin("sender-lot-04", "take-custody", "lot-04", "old-offer", succeeds=False)
+        assert "no authority" in self.origin("observer", "take-custody", "lot-04", "return-offer", succeeds=False)
+        self.origin("sender-lot-04", "take-custody", "lot-04", "return-offer")
+        self.dock("expect", "lot-04", "stage", "returned")
         self.dock("expect", "lot-04", "customs", "held")
+
+    def check_decisions(self, crate):
+        """Both ports' receipts bind the crate, declaration, inventory revision, actor and policy."""
+        shipper, consignee = {"lot-03": ("sender-lot-03", "merchant"),
+                              "lot-04": ("sender-lot-04", "borrowing-museum")}[crate]
+        history = self.state(crate)
+        declare = self.receipt(history, "declare")["request"]["command"]
+        commitment = declare["declaration"]["inventory_commitment"]
+        assert declare["actor"] == shipper and declare["declaration"]["inventory_release"] == history["release"]
+        cleared = {}
+        for outcome, port, actor, policy in (
+                ("clear-export", "rotterdam", "customs-rotterdam", "rotterdam-export-v1"),
+                ("release-import", "felixstowe", "customs-felixstowe", "felixstowe-import-v1")):
+            r = cleared[port] = self.receipt(history, outcome)
+            assert r["subject"] == crate and r["writer"] == port and r["policy"] == policy
+            assert r["request"]["command"]["actor"] == actor and r["request"]["command"]["target"] == crate
+            assert r["release"] == history["release"]
+            e = r["evidence"]
+            assert e["signed-declaration"] == declare["id"] and e["inventory-commitment"] == commitment
+            assert e["inventory-release"] == history["release"] and e["inventory-recipient"] == actor
+            assert e["inventory-check"] == "bound" and e["loan-ready"] == "true"
+        if crate == "lot-04":
+            offer = self.receipt(history, "authorize-loan")["request"]["command"]
+            accept = self.receipt(history, "accept-loan")["request"]["command"]
+            assert offer["actor"] == shipper and accept["actor"] == consignee and accept["args"] == [offer["id"]]
+            assert offer["inventory_reference"] == accept["inventory_reference"] == commitment
+            for r in cleared.values():
+                assert r["evidence"]["loan-authorization"] == offer["id"]
+                assert r["evidence"]["loan-acceptance"] == accept["id"]
+        # Each custody offer and acceptance is its own signed command at one port.
+        custody = [r["request"]["command"] | {"writer": r["writer"]} for r in history["receipts"]
+                   if r["request"]["command"]["op"] in ("offer-custody", "take-custody")]
+        assert [(c["op"], c["writer"], c["actor"]) for c in custody] == [
+            ("offer-custody", "rotterdam", shipper), ("take-custody", "rotterdam", "rotterdam"),
+            ("offer-custody", "felixstowe", "rotterdam"), ("take-custody", "felixstowe", "felixstowe"),
+            ("offer-custody", "felixstowe", "felixstowe"), ("take-custody", "felixstowe", consignee)]
+        assert len({c["id"] for c in custody}) == 6
+        for offer, take in zip(custody[::2], custody[1::2]):
+            assert take["args"] == [offer["id"]]
+
+    def view(self, port, actor=None):
+        """The live /events document that a signed-in viewer, or the public, receives."""
+        url = self.port_url(port)
+        headers = {}
+        if actor:
+            token = self.dock("token", actor).strip()
+            with urlopen(Request(url + "/session", data=token.encode(), method="POST")) as response:
+                headers["Cookie"] = response.headers["Set-Cookie"].split(";")[0]
+        with urlopen(Request(url + "/events", headers=headers)) as response:
+            assert response.headers["Content-Type"] == "text/event-stream"
+            return json.loads(next(line[6:] for line in response if line.startswith(b"data: ")))
+
+    def check_protected(self, crates):
+        """Inspect a finished voyage as customs, the consignee, an outsider and the public."""
+        containers = {"lot-01": "box-r", "lot-02": "box-d", "lot-03": "box-s", "lot-04": "box-a"}
+        consignees = {"lot-01": "market", "lot-02": "repair-yard", "lot-03": "merchant", "lot-04": "borrowing-museum"}
+        sealed = [c for c in crates if c in ("lot-03", "lot-04")]
+        ship = self.state("north-star")
+        sail = next(r for r in ship["receipts"] if r["request"]["command"]["op"] == "sail")
+        arrive = next(r for r in ship["receipts"] if r["request"]["command"]["op"] == "arrive")
+        for crate in crates:
+            assert self.state(crate)["state"]["stage"] == "delivered"
+            for event in (sail, arrive):
+                assert crate in event["evidence"] and containers[crate] in event["evidence"]
+        for crate in sealed:
+            self.check_decisions(crate)
+        views = {"public": self.view("felixstowe"), "outsider": self.view("felixstowe", "outsider"),
+                 "customs": self.view("felixstowe", "customs-felixstowe")}
+        for crate in crates:
+            row = lambda v: next(a for a in v["assets"] if a["id"] == crate)
+            for viewer in ("public", "outsider"):
+                assert row(views[viewer])["stage"] == "delivered"
+                assert "decisions" not in row(views[viewer]) and "handling" not in row(views[viewer])
+            decision = next(d for d in row(views["customs"])["decisions"] if d["action"] == "release-import")
+            assert decision["actor"] == "customs-felixstowe" and decision["policy"] == "felixstowe-import-v1"
+            if crate in sealed:
+                assert row(views["customs"])["handling"]["customs"] == "released"
+            consignee = self.view("felixstowe", consignees[crate])
+            assert any(d["action"] == "release-import" for d in row(consignee)["decisions"])
+            views[f"consignee-{crate}"] = consignee
+        for crate in sealed:
+            other = self.view("felixstowe", "merchant" if crate == "lot-04" else "borrowing-museum")
+            assert "decisions" not in next(a for a in other["assets"] if a["id"] == crate)
+            views[f"other-{crate}"] = other
+        # None of the views, receipts or files discloses an item, a count field or a price.
+        run = self.root / "runs" / self.run
+        index = json.loads((run / "index.json").read_text())
+        trust = (run / "trust.json").read_bytes()
+        seeds = {p.stem: p.read_bytes() for p in (run / "credentials/recipients").glob("*.seed")}
+        outputs = [json.dumps(v).encode() for v in views.values()]
+        outputs += [f.read_bytes() for f in [run / "index.json", *(run / "locations").rglob("*")] if f.is_file()]
+        inventories = []
+        for crate in crates:
+            outputs.append(self.dock("explain", crate).encode())
+            package = (run / index["assets"][crate]["path"]).read_bytes()
+            with tempfile.TemporaryDirectory() as temp:
+                away = Path(temp)
+                (away / "copy.gts").write_bytes(package)
+                (away / "trust.json").write_bytes(trust)
+                report = json.loads(self.dock("inspect", "copy.gts", "--json", "--trust", "trust.json", cwd=away))
+            assert report["signatures"] == "verified"
+            outputs.append(json.dumps(report).encode())
+            if crate in sealed:
+                inventories.append(self.open_copy(package, trust, seeds["customs-felixstowe"]))
+        for inventory in inventories:
+            for item in inventory["items"]:
+                for field in ("description", "reference", "unit_value_minor"):
+                    assert all(str(item[field]).encode() not in b for b in outputs), field
+        assert all(b"unit_value_minor" not in b and b'"quantity"' not in b for b in outputs)
+
+    def seed_path(self, actor):
+        return self.root / "runs" / self.run / "credentials/recipients" / f"{actor}.seed"
+
+    def expect_hold(self, port, crate, command_id, check, reason):
+        """A customs hold is signed, names its cause without private content and stops clearance."""
+        station = "customs-" + port
+        self.dock("act", "--port", port, "--as", station, "--id", command_id,
+                  "clear-export" if port == "rotterdam" else "release-import", crate)
+        self.dock("expect", crate, "customs", "held")
+        history = self.state(crate)
+        hold = self.receipt(history, "customs-hold")
+        assert hold["request"]["command"]["id"] == command_id and hold["writer"] == port
+        assert hold["evidence"]["inventory-check"] == check and hold["evidence"]["inventory-recipient"] == station
+        assert reason in history["state"]["hold-reason"], history["state"]["hold-reason"]
+        assert history["state"]["stage"] not in ("export-cleared", "released", "delivered")
+
+    def check_holds(self):
+        run = self.root / "runs" / self.run
+        self.dock("scenario", "outsider")
+        rotterdam = self.seed_path("customs-rotterdam")
+        felixstowe = self.seed_path("customs-felixstowe")
+        issued = {rotterdam: rotterdam.read_bytes(), felixstowe: felixstowe.read_bytes()}
+        # An incorrect credential and a missing credential each hold the crate at export.
+        rotterdam.write_bytes(os.urandom(32))
+        self.expect_hold("rotterdam", "lot-03", "wrong-key", "unavailable", "does not open the sealed inventory")
+        rotterdam.unlink()
+        self.expect_hold("rotterdam", "lot-03", "no-key", "no-credential", "no recipient credential")
+        rotterdam.write_bytes(issued[rotterdam])
+        # A declaration over a changed original no longer matches the sealed original.
+        original = run / "workstations/sender-lot-03/originals/lot-03.json"
+        text = original.read_text()
+        changed = json.loads(text)
+        changed["contents"]["items"][0]["quantity"] += 1
+        original.write_text(json.dumps(changed))
+        self.origin("sender-lot-03", "declare", "lot-03", "merchant")
+        self.expect_hold("rotterdam", "lot-03", "changed-original", "mismatch", "differs from the signed declaration")
+        original.write_text(text)
+        self.origin("sender-lot-03", "declare", "lot-03", "merchant")
+        # While held, the crate cannot be packed, stowed or sailed.
+        assert "empty" in self.origin("rotterdam", "stow", "box-s", succeeds=False)
+        assert "empty sailing" in self.origin("rotterdam", "sail", "north-star", succeeds=False)
+        self.origin("customs-rotterdam", "--id", "export-ok", "clear-export", "lot-03")
+        self.dock("expect", "lot-03", "stage", "export-cleared")
+
+        # Museum loan paperwork that stops after the lender's authorization holds the crate.
+        self.dock("scenario", "hold-loan")
+        art = self.state("lot-04")
+        hold = self.receipt(art, "customs-hold")
+        assert hold["evidence"]["inventory-check"] == "bound" and hold["evidence"]["loan-ready"] == "false"
+        assert "loan paperwork" in art["state"]["hold-reason"]
+        # Damaged package bytes fail verification and clear nothing.
+        index = json.loads((run / "index.json").read_text())
+        path = run / index["assets"]["lot-04"]["path"]
+        good = path.read_bytes()
+        with tempfile.TemporaryDirectory() as temp:
+            away = Path(temp)
+            (away / "copy.gts").write_bytes(good)
+            (away / "trust.json").write_bytes((run / "trust.json").read_bytes())
+            frames = json.loads(self.dock("inspect", "copy.gts", "--frames", "--json",
+                                          "--trust", "trust.json", cwd=away))["segments"][1]["frames"]
+        frame = next(f for f in frames if f["kind"] == "Sealed")
+        damaged = bytearray(good)
+        damaged[frame["offset"] + frame["length"] // 2] ^= 1
+        path.write_bytes(damaged)
+        refused = self.origin("customs-rotterdam", "--id", "damaged-try", "clear-export", "lot-04", succeeds=False)
+        assert "unexpected file contents" in refused, refused
+        self.dock("verify", str(path), succeeds=False)
+        path.write_bytes(good)
+        self.dock("expect", "lot-04", "customs", "held")
+        self.dock("verify", str(path))
+        # The completed paperwork lets the same inventory revision clear.
+        self.origin("borrowing-museum", "accept-loan", "lot-04", "loan-to-borrower")
+        self.origin("customs-rotterdam", "--id", "loan-ok", "clear-export", "lot-04")
+        self.dock("expect", "lot-04", "stage", "export-cleared")
+        assert self.receipt(self.state("lot-04"), "clear-export")["evidence"]["loan-ready"] == "true"
+
+        # Felixstowe repeats the opening with its own credential.
+        self.origin("rotterdam", "reserve", "lot-03")
+        self.origin("crew-rotterdam-1", "start-lift", "lot-03", "crane-rotterdam-1", "crew-rotterdam-1")
+        self.origin("crew-rotterdam-1", "finish-lift", "lot-03", "box-s")
+        self.origin("rotterdam", "stow", "box-s")
+        self.dock("scenario", "crossing")
+        self.destination("rotterdam", "--id", "to-port", "offer-custody", "lot-03", "felixstowe")
+        self.destination("felixstowe", "take-custody", "lot-03", "to-port")
+        self.destination("felixstowe", "reserve", "lot-03")
+        self.destination("crew-felixstowe-1", "start-lift", "lot-03", "crane-felixstowe-1", "crew-felixstowe-1")
+        self.destination("crew-felixstowe-1", "finish-lift", "lot-03")
+        felixstowe.write_bytes(os.urandom(32))
+        self.expect_hold("felixstowe", "lot-03", "import-wrong-key", "unavailable", "does not open the sealed inventory")
+        self.destination("felixstowe", "offer-custody", "lot-03", "merchant", succeeds=False)
+        self.destination("merchant", "deliver", "lot-03", succeeds=False)
+        felixstowe.unlink()
+        self.expect_hold("felixstowe", "lot-03", "import-no-key", "no-credential", "no recipient credential")
+        felixstowe.write_bytes(issued[felixstowe])
+        self.destination("customs-felixstowe", "--id", "import-ok", "release-import", "lot-03")
+        self.dock("expect", "lot-03", "stage", "released")
+        self.destination("felixstowe", "--id", "to-merchant", "offer-custody", "lot-03", "merchant")
+        self.destination("merchant", "take-custody", "lot-03", "to-merchant")
+        self.destination("merchant", "deliver", "lot-03")
+        released = self.state("lot-03")
+        assert released["state"]["stage"] == "delivered" and released["state"]["customs"] == "released"
+        exported = self.receipt(released, "clear-export")["evidence"]
+        imported = self.receipt(released, "release-import")["evidence"]
+        for key in ("inventory-commitment", "inventory-release", "signed-declaration"):
+            assert exported[key] == imported[key]
+        assert exported["inventory-recipient"] != imported["inventory-recipient"]
 
     def open_copy(self, package, trust, seed, succeeds=True):
         """Open a copied crate with only the package, public keys and one recipient seed."""
@@ -186,7 +408,9 @@ class Exercise:
         with urlopen(Request(url + "/events", headers={"Cookie": cookie})) as response:
             private = json.loads(next(line[6:] for line in response if line.startswith(b"data: ")))
         crate = next(a for a in private["assets"] if a["id"] == "lot-03")
-        assert crate["handling"]["customs"] == "held"
+        assert crate["handling"]["customs"] == "export-cleared"
+        assert any(d["action"] == "clear-export" and d["evidence"]["inventory-check"] == "bound"
+                   for d in crate["decisions"])
 
         run = self.root / "runs" / self.run
         outputs = [json.dumps(data).encode() for data in (public, private, self.state("lot-03"))]
@@ -202,19 +426,6 @@ class Exercise:
                 for field in ("description", "reference", "unit_value_minor"):
                     assert all(str(item[field]).encode() not in b for b in outputs), field
         assert all(b'unit_value_minor' not in b and b'"quantity"' not in b for b in outputs)
-
-        original = run / "workstations/sender-lot-03/originals/lot-03.json"
-        changed = json.loads(original.read_text())
-        changed["contents"]["items"][0]["quantity"] += 1
-        original.write_text(json.dumps(changed))
-        assert "differs from signed declaration" in self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
-        # A declaration over a changed workstation original no longer matches the sealed original.
-        self.origin("sender-lot-03", "declare", "lot-03", "merchant")
-        self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
-        package = (run / json.loads((run / "index.json").read_text())["assets"]["lot-03"]["path"]).read_bytes()
-        seed = (run / "credentials/recipients/merchant.seed").read_bytes()
-        refused = self.open_copy(package, (run / "trust.json").read_bytes(), seed, succeeds=False)
-        assert "differs from the signed declaration" in refused
 
     def check_inspector(self, package, trust, parts):
         # Only these two portable inputs are available in this directory.
@@ -307,9 +518,6 @@ class Exercise:
 
         self.run = "inspect"
         self.recreate()
-        blocked = self.dock("scenario", "jewellery", succeeds=False)
-        assert "does not yet open the recipient-sealed inventory" in blocked
-        self.dock("expect", "lot-03", "stage", "received")
         self.dock("scenario", "secure-handling")
         art = self.state("lot-04")
         assert art["state"]["condition"] == "damaged" and art["state"]["stage"] == "secure-stored"
@@ -322,9 +530,27 @@ class Exercise:
                     "--as", "repair-yard", "deliver", "lot-02", succeeds=False)
         self.finish()
 
+        for scenario, crates in (("jewellery", ["lot-03"]), ("museum", ["lot-04"]),
+                                 ("museum-damage", ["lot-04"]),
+                                 ("shared-sailing", ["lot-01", "lot-02", "lot-03", "lot-04"])):
+            self.run = scenario
+            self.recreate()
+            self.dock("scenario", scenario)
+            self.check_protected(crates)
+            if scenario == "museum-damage":
+                art = self.state("lot-04")
+                assert art["state"]["condition"] == "damaged"
+                assert self.receipt(art, "inspect")["request"]["command"]["actor"] == "borrowing-museum"
+            self.finish()
+
         self.run = "mixed"
         self.recreate()
         self.check_mixed()
+        self.finish()
+
+        self.run = "holds"
+        self.recreate()
+        self.check_holds()
         self.finish()
 
         self.run = "audiences"
@@ -394,4 +620,4 @@ if __name__ == "__main__":
             marker = exercise.root / "runs" / exercise.run / ".dock-run"
             if marker.exists():
                 exercise.dock("stop")
-    print("Verified mixed sailing, custody, museum loan, scoped disclosure, four-recipient sealed inventories, customs holds, live views, handling choices, incidents, retries and contract changes.")
+    print("Verified mixed sailing, custody, museum loan, scoped disclosure, four-recipient sealed inventories, customs opening and holds at both ports, live views, handling choices, incidents, retries and contract changes.")
