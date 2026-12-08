@@ -4,6 +4,7 @@
 use crate::{
     model::*,
     package::{self, Sealed, Trust},
+    store::{self, World},
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -153,6 +154,41 @@ pub fn for_declaration(dir: &Path, run: &str, h: &Holon, actor: &str) -> Result<
         "only the assigned shipper can commit its inventory original"
     );
     Ok(Some(read_original(dir, run, h)?.commitment()?))
+}
+pub fn show(dir: &Path, id: &str, actor: &str) -> Result<serde_json::Value> {
+    let _guard = store::lock(dir)?;
+    let mut w = World::open(dir)?;
+    ensure!(
+        w.trust.get(actor) == Some(&w.signer(actor)?.public()),
+        "invalid local actor credential"
+    );
+    let run = w.index.run.clone();
+    let h = w.load(id)?;
+    let owner = h.asset().label("shipper")?;
+    let declared = h.field("inventory-commitment");
+    let shared = h.history.iter().any(|r| {
+        r.request.command.op == "disclose-source"
+            && r.request.command.actor == owner
+            && r.request.command.target == id
+            && r.request.command.args.first().is_some_and(|a| a == actor)
+            && r.request.command.inventory_reference.as_deref() == Some(declared)
+            && r.evidence
+                .get("inventory-commitment")
+                .is_some_and(|c| c == declared)
+    });
+    ensure!(
+        actor == owner || shared,
+        "the shipper has not shown this original to this actor"
+    );
+    let original = read_original(dir, &run, h)?;
+    let commitment = original.commitment()?;
+    ensure!(
+        declared.is_empty() || declared == commitment,
+        "original differs from signed declaration"
+    );
+    Ok(
+        serde_json::json!({"source":"shipper-workstation","crate":id,"commitment":commitment,"currency":original.contents.currency,"total_value_minor":original.contents.value()?,"items":original.contents.items}),
+    )
 }
 /// Open a copied package's sealed inventory with one recipient credential. The commitment is
 /// recomputed from the opened original and compared with the signed declaration, and the

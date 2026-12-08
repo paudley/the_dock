@@ -1154,7 +1154,6 @@ dependencies = [
  "fs2",
  "getrandom 0.3.4",
  "hex",
- "purrdf-ed25519",
  "purrdf-gts",
  "purrdf-shapes",
  "serde",

@@ -28,7 +28,6 @@ tiny_http = "0.12"
 wasmtime = { version = "38", default-features = false, features = ["winch", "runtime", "std"] }
 wat = "1"
 purrdf-gts = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "77d54471cdf17c66297d87f9a26b906eeac6876c" }
-purrdf-ed25519 = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "77d54471cdf17c66297d87f9a26b906eeac6876c" }
 purrdf-shapes = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "77d54471cdf17c66297d87f9a26b906eeac6876c" }
 
 [profile.dev]

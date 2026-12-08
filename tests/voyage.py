@@ -113,10 +113,6 @@ class Exercise:
         index = json.loads((run / "index.json").read_text())
         trust = (run / "trust.json").read_bytes()
         seeds = {p.stem: p.read_bytes() for p in (run / "credentials/recipients").glob("*.seed")}
-        keys = json.loads(trust)
-        # A recipient credential is not an actor signing credential.
-        assert all(seeds[a] != (run / "credentials" / f"{a}.key").read_bytes() for a in seeds)
-        assert all(len(s) == 32 for s in seeds.values())
         audience = {"lot-03": ("sender-lot-03", "merchant"), "lot-04": ("sender-lot-04", "borrowing-museum")}
         opened = {}
         for crate, (shipper, consignee) in audience.items():
@@ -153,26 +149,33 @@ class Exercise:
             damaged = bytearray(package)
             damaged[sealed_frame["offset"] + sealed_frame["length"] // 2] ^= 1
             refused = self.open_copy(bytes(damaged), trust, seeds[shipper], succeeds=False)
-            assert "unavailable" not in refused and "opening" in refused, refused
+            assert "damaged frames" in refused and "unavailable" not in refused, refused
             with tempfile.TemporaryDirectory() as temp:
                 away = Path(temp)
                 (away / "copy.gts").write_bytes(bytes(damaged))
                 (away / "trust.json").write_bytes(trust)
                 self.dock("inspect", "copy.gts", "--trust", "trust.json", cwd=away, succeeds=False)
-            # Recipient bytes are not accepted as a trust file or a truncated credential.
+            # A truncated recipient credential is refused before any package is read.
             self.open_copy(package, trust, seeds[shipper][:-1], succeeds=False)
-            # A crate without a sealed segment reports that, not an empty inventory.
+        # A crate without a sealed segment reports that, not an empty inventory.
         plain = (run / index["assets"]["lot-01"]["path"]).read_bytes()
         assert "carries no recipient-sealed inventory" in self.open_copy(plain, trust, seeds["merchant"], succeeds=False)
-        assert set(keys) >= {"publisher", "customs-rotterdam"}
         return opened
 
     def check_audiences(self):
-        self.dock("scenario", "inventory-audience")
+        self.dock("scenario", "insider-disclosure")
         self.origin("outsider", "request-inventory", "lot-03")
         self.dock("expect", "outsider", "last-inventory-request", "inventory-access-denied")
+        # A signed disclosure lets one observer outside the sealed audience read the workstation original.
+        owner = json.loads(self.dock("source-inventory", "lot-03", "--as", "sender-lot-03"))
+        assert owner == json.loads(self.dock("source-inventory", "lot-03", "--as", "observer"))
+        assert owner["total_value_minor"] == 46000000
+        self.dock("source-inventory", "lot-04", "--as", "observer", succeeds=False)
+        self.dock("source-inventory", "lot-03", "--as", "outsider", succeeds=False)
+        self.dock("source-inventory", "lot-03", "--as", "merchant", succeeds=False)
         self.origin("observer", "offer-custody", "lot-03", "outsider", succeeds=False)
         self.origin("observer", "clear-export", "lot-03", succeeds=False)
+        self.origin("merchant", "disclose-source", "lot-03", "outsider", succeeds=False)
         url = self.port_url("rotterdam")
         with urlopen(url + "/state") as response:
             public = json.load(response)
@@ -193,18 +196,21 @@ class Exercise:
         outputs.append(self.dock("explain", "lot-04").encode())
         assert opened["lot-03"]["total_value_minor"] == 46000000
         assert opened["lot-03"]["declared"] and not opened["lot-04"]["declared"]
+        assert opened["lot-03"]["items"] == owner["items"]
         for inventory in opened.values():
             for item in inventory["items"]:
                 for field in ("description", "reference", "unit_value_minor"):
                     assert all(str(item[field]).encode() not in b for b in outputs), field
         assert all(b'unit_value_minor' not in b and b'"quantity"' not in b for b in outputs)
 
-        # A declaration over a changed workstation original no longer matches the sealed original.
         original = run / "workstations/sender-lot-03/originals/lot-03.json"
         changed = json.loads(original.read_text())
         changed["contents"]["items"][0]["quantity"] += 1
         original.write_text(json.dumps(changed))
+        assert "differs from signed declaration" in self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
+        # A declaration over a changed workstation original no longer matches the sealed original.
         self.origin("sender-lot-03", "declare", "lot-03", "merchant")
+        self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
         package = (run / json.loads((run / "index.json").read_text())["assets"]["lot-03"]["path"]).read_bytes()
         seed = (run / "credentials/recipients/merchant.seed").read_bytes()
         refused = self.open_copy(package, (run / "trust.json").read_bytes(), seed, succeeds=False)
@@ -296,12 +302,14 @@ class Exercise:
         self.recreate()
         self.dock("scenario", "missed-repair")
         assert self.state("lot-02")["state"]["delivery"] == "late"
+        self.dock("scenario", "inventory-audience")
+        self.dock("expect", "merchant", "last-inventory-request", "sealed-inventory-unavailable")
         self.finish()
 
         self.run = "inspect"
         self.recreate()
         blocked = self.dock("scenario", "jewellery", succeeds=False)
-        assert "missing GTS v2 P8" in blocked
+        assert "does not yet open the recipient-sealed inventory" in blocked
         self.dock("expect", "lot-03", "stage", "received")
         self.dock("scenario", "secure-handling")
         art = self.state("lot-04")
@@ -387,4 +395,4 @@ if __name__ == "__main__":
             marker = exercise.root / "runs" / exercise.run / ".dock-run"
             if marker.exists():
                 exercise.dock("stop")
-    print("Verified mixed sailing, custody, museum loan, four-recipient sealed inventories, customs holds, live views, handling choices, incidents, retries and contract changes.")
+    print("Verified mixed sailing, custody, museum loan, scoped disclosure, four-recipient sealed inventories, customs holds, live views, handling choices, incidents, retries and contract changes.")

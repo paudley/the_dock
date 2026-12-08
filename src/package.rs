@@ -1,6 +1,5 @@
 use crate::model::*;
 use anyhow::{Context, Result, bail, ensure};
-use purrdf_ed25519::{Signature, SigningKey, VerifyingKey};
 use purrdf_gts::{
     cose::{SigningKeyRef, composite},
     v2::{
@@ -38,26 +37,17 @@ pub fn secret() -> Result<[u8; 32]> {
     getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("system randomness: {e}"))?;
     Ok(b)
 }
-/// A signing credential. The composite key signs GTS commits. Its Ed25519 half signs actor requests.
-pub struct Key {
-    commits: composite::SigningKey,
-    requests: SigningKey,
-}
+/// A signing credential: one composite key signs both GTS commits and actor requests.
+pub struct Key(composite::SigningKey);
 impl Key {
     pub fn from_seeds(seeds: &[u8; 64]) -> Result<Self> {
-        Ok(Self {
-            commits: composite::SigningKey::from_bytes(seeds)
-                .map_err(|e| anyhow::anyhow!("invalid signing credential: {e}"))?,
-            requests: SigningKey::from_bytes(
-                seeds[32..]
-                    .try_into()
-                    .map_err(|_| anyhow::anyhow!("invalid signing credential length"))?,
-            ),
-        })
+        composite::SigningKey::from_bytes(seeds)
+            .map(Self)
+            .map_err(|e| anyhow::anyhow!("invalid signing credential: {e}"))
     }
     /// The hex composite public key that a trust file lists for this credential.
     pub fn public(&self) -> String {
-        hex::encode(self.commits.verifying_key().to_bytes())
+        hex::encode(self.0.verifying_key().to_bytes())
     }
 }
 /// Fresh signing credential seeds: an ML-DSA seed followed by an Ed25519 seed.
@@ -71,25 +61,35 @@ pub fn key(path: &Path) -> Result<Key> {
     let seeds: [u8; 64] = fs::read(path)
         .with_context(|| format!("reading signing credential {}", path.display()))?
         .try_into()
-        .map_err(|_| anyhow::anyhow!("invalid signing credential length"))?;
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "signing credential {} is not 64 bytes; rerun dock recreate for a fresh run",
+                path.display()
+            )
+        })?;
     Key::from_seeds(&seeds)
 }
 fn key_id(public: &[u8]) -> [u8; 32] {
-    // CBOR [2, bstr(public)]: algorithm 2 is the composite signature.
+    // CBOR [2, bstr(public)]: algorithm 2 is the composite signature. Trust entries
+    // are validated at load to be exactly one composite public key, so the length
+    // always fits the two-byte head.
+    debug_assert_eq!(public.len(), composite::PUBLIC_KEY_LENGTH);
     let mut hash = blake3::Hasher::new_derive_key("gts2 key id");
     hash.update(&[0x82, 2, 0x59]);
-    hash.update(
-        &u16::try_from(public.len())
-            .unwrap_or(u16::MAX)
-            .to_be_bytes(),
-    );
+    hash.update(&(composite::PUBLIC_KEY_LENGTH as u16).to_be_bytes());
     hash.update(public);
     *hash.finalize().as_bytes()
 }
+fn public_key(who: &str, hex: &str) -> Result<Vec<u8>> {
+    let bytes = hex::decode(hex).with_context(|| format!("trust entry {who:?} is not hex"))?;
+    composite::VerifyingKey::from_bytes(&bytes)
+        .map_err(|e| anyhow::anyhow!("trust entry {who:?} is not a composite public key: {e}"))?;
+    Ok(bytes)
+}
 fn public_keys(trust: &Trust) -> Result<Vec<Vec<u8>>> {
     trust
-        .values()
-        .map(|hex| hex::decode(hex).context("trust file holds a malformed public key"))
+        .iter()
+        .map(|(who, hex)| public_key(who, hex))
         .collect()
 }
 fn signature_inputs(keys: &[Vec<u8>]) -> SignatureInputs<'_> {
@@ -104,11 +104,11 @@ fn signature_inputs(keys: &[Vec<u8>]) -> SignatureInputs<'_> {
     SignatureInputs::new(held.iter().map(|k| k.key_id).collect(), held)
 }
 fn writer_key(trust: &Trust, writer: &str) -> Result<Vec<u8>> {
-    hex::decode(trust.get(writer).context("unknown actor")?).context("malformed public key")
+    public_key(writer, trust.get(writer).context("unknown actor")?)
 }
 fn commit<W: std::io::Write>(w: &mut SegmentWriter<W>, key: &Key) -> Result<()> {
     w.add_signed_commit_with_mode(
-        &[SigningKeyRef::Composite(&key.commits)],
+        &[SigningKeyRef::Composite(&key.0)],
         CompositeSigning::Deterministic,
     )?;
     Ok(())
@@ -166,7 +166,7 @@ pub fn seal(crate_id: &str, original: &str, recipients: &[[u8; 32]], key: &Key) 
         Ok(used - 1)
     })?;
     w.add_signed_commit_with_mode(
-        &[SigningKeyRef::Composite(&key.commits)],
+        &[SigningKeyRef::Composite(&key.0)],
         CompositeSigning::Deterministic,
     )?;
     Ok(w.into_inner())
@@ -202,32 +202,32 @@ pub fn open_sealed(bytes: &[u8], trust: &Trust, seed: &[u8; 32]) -> Result<(Holo
         .collect();
     let opened = match <[String; 1]>::try_from(originals) {
         Ok([original]) => Sealed::Opened(original),
-        Err(none) if none.is_empty() => Sealed::Unavailable,
+        Err(none) if none.is_empty() && g.left_out > 0 => Sealed::Unavailable,
+        Err(none) if none.is_empty() => {
+            bail!("the opened sealed segment holds no original bound to this crate")
+        }
         Err(_) => bail!("sealed inventory holds more than one original"),
     };
     Ok((h, opened))
 }
 pub fn sign(c: Command, key: &Key) -> Result<Signed> {
-    let sig = key.requests.sign(&serde_json::to_vec(&c)?);
+    let sig = key
+        .0
+        .sign_deterministic(&serde_json::to_vec(&c)?)
+        .map_err(|e| anyhow::anyhow!("signing the request: {e}"))?;
     Ok(Signed {
         command: c,
         signature: hex::encode(sig.to_bytes()),
     })
 }
 pub fn verify(s: &Signed, trust: &Trust) -> Result<()> {
-    let public = writer_key(trust, &s.command.actor)?;
-    let ed25519: [u8; 32] = public
-        .get(composite::PUBLIC_KEY_LENGTH - 32..)
-        .and_then(|tail| tail.try_into().ok())
-        .context("malformed public key")?;
-    let bytes: [u8; 64] = hex::decode(&s.signature)?
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("invalid signature length"))?;
-    VerifyingKey::from_bytes(&ed25519)?.verify_strict(
-        &serde_json::to_vec(&s.command)?,
-        &Signature::from_bytes(&bytes),
-    )?;
-    Ok(())
+    let public = composite::VerifyingKey::from_bytes(&writer_key(trust, &s.command.actor)?)
+        .map_err(|e| anyhow::anyhow!("public key: {e}"))?;
+    let signature = composite::Signature::from_bytes(&hex::decode(&s.signature)?)
+        .map_err(|e| anyhow::anyhow!("invalid signature: {e}"))?;
+    public
+        .verify(&serde_json::to_vec(&s.command)?, &signature)
+        .map_err(|e| anyhow::anyhow!("request signature rejected: {e}"))
 }
 
 fn segment(
@@ -370,8 +370,10 @@ fn decode<'a>(
             && g.segment_durability
                 .iter()
                 .all(|d| d.committed_frames > 0 && d.uncommitted_tail.is_none()),
-        "incomplete or invalid package (GTS end: {:?})",
-        g.end
+        "incomplete or invalid package (GTS end: {:?}, invalid commits: {}, damaged frames: {})",
+        g.end,
+        g.invalid_commits.len(),
+        g.frame_failures.len()
     );
     let sealed_frames = check_layout(&g)?;
     // A reader without the segment key leaves exactly the sealed frames unopened.

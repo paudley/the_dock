@@ -24,7 +24,7 @@ jobs:
           cargo +stable fmt --check
           cargo +stable clippy --locked --bin dock -- -D warnings
       - name: Exercise journal recovery
-        run: cargo +stable test --locked --bin dock recovery_finishes
+        run: cargo +stable test --locked --bin dock
       - name: Check the profile catalog
         run: |
           pipx install uv==0.11.28

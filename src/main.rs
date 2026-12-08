@@ -76,6 +76,12 @@ enum Action {
         #[arg(long)]
         decision: Option<String>,
     },
+    /// Read the shipper’s local original as its owner or a witnessed observer.
+    SourceInventory {
+        target: String,
+        #[arg(long = "as")]
+        actor: String,
+    },
     /// Open a copied crate's sealed inventory with one recipient credential.
     InventoryOpen {
         file: PathBuf,
@@ -150,7 +156,8 @@ fn act(
     } else {
         None
     };
-    let inventory_reference = if matches!(op, "authorize-loan" | "accept-loan") {
+    let inventory_reference = if matches!(op, "authorize-loan" | "accept-loan" | "disclose-source")
+    {
         let _guard = store::lock(dir)?;
         let mut world = store::World::open(dir)?;
         Some(
@@ -388,6 +395,17 @@ fn main() -> Result<()> {
                             dir.join("credentials")
                                 .join(format!("{}.token", name(&actor)?))
                         )?
+                    );
+                    Ok(())
+                }
+                Action::SourceInventory { target, actor } => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&inventory::show(
+                            &dir,
+                            name(&target)?,
+                            name(&actor)?
+                        )?)?
                     );
                     Ok(())
                 }

@@ -107,9 +107,8 @@ impl Action<'_> {
             | "sail" | "arrive" | "clear-export" | "release-import" | "request-inventory"
             | "authorize-loan" | "deliver" | "sensor-off" => 0..=0,
             "start-lift" => 2..=2,
-            "advance" | "inspect" | "weigh" | "accept-loan" | "offer-custody" | "take-custody" => {
-                1..=1
-            }
+            "advance" | "inspect" | "weigh" | "accept-loan" | "disclose-source"
+            | "offer-custody" | "take-custody" => 1..=1,
             "assess-load" => 3..=3,
             _ => bail!("unknown operation {}", c.op),
         };
@@ -125,7 +124,7 @@ impl Action<'_> {
             "clear-export" | "release-import" => self.customs(&c),
             "authorize-loan" | "accept-loan" => self.loan(&c),
             "offer-custody" | "take-custody" => self.custody(&c),
-            "request-inventory" => self.inventory_request(&c),
+            "request-inventory" | "disclose-source" => self.disclosure(&c),
             "weigh" => self.weigh(&c),
             "reserve" => self.reserve(&c),
             "assess-load" => self.assess_load(&c),
@@ -294,7 +293,7 @@ impl Action<'_> {
         let decision = self.call(&c.actor, &c.op, inputs)?;
         let hold = if inventory::restricted(&a) {
             // This reader provides no authenticated recipient opening. A signed
-            // commitment cannot supply that evidence.
+            // commitment or a workstation disclosure cannot supply that evidence.
             let admitted = self.call(
                 &c.actor,
                 "inspect-inventory",
@@ -435,7 +434,7 @@ impl Action<'_> {
         Ok(c.op.clone())
     }
 
-    fn inventory_request(&mut self, c: &Command) -> Result<String> {
+    fn disclosure(&mut self, c: &Command) -> Result<String> {
         let id = &c.target;
         self.at(id, &c.port)?;
         let a = self.h(id)?.asset().clone();
@@ -443,6 +442,17 @@ impl Action<'_> {
             inventory::restricted(&a),
             "crate has no restricted inventory"
         );
+        if c.op == "disclose-source" {
+            self.actor(a.label("shipper")?)?;
+            let reference = self.declared_reference(c)?;
+            ensure!(
+                self.h(c.argument(0)?)?.asset().role == "observer",
+                "name a teaching observer"
+            );
+            self.evidence(id, "inventory-commitment", reference)?;
+            self.outcome(id, "workstation-original-shown")?;
+            return Ok("workstation-original-shown".into());
+        }
         let result = if inventory::recipient(&a, &c.actor)? {
             "sealed-inventory-unavailable"
         } else {
