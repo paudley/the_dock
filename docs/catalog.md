@@ -63,6 +63,7 @@ The port process, and not the signed request, knows the catalog. Start both port
 
 ```sh
 (cd catalog && uv run --locked python host.py --port 8080) &
+dock compile
 dock recreate north-sea --run arrive
 dock start --run arrive --catalog https://the-dock.example/catalog --catalog-base http://127.0.0.1:8080
 dock act --run arrive --port rotterdam --as sender-northfield --id arrive-bacon \
@@ -75,7 +76,7 @@ The arguments are the cold-storage container, the consignee and the declaration 
 |---|---|
 | Accepted | The release is published for `bacon-07` from the first registered crate's guest, with `kg`, `low_c` and `high_c` taken from the normalized requirement. One signed receipt is its first decision. The crate waits in the Rotterdam warehouse like the template crates. |
 | Refused: no authority, wrong crate IRI, missing unit, no or several approved transformers, a bound that is not a whole degree, an unavailable catalog, or a container whose guarantee does not fit within 0–5 °C | The command fails with the reason. Nothing is registered: `dock explain bacon-07` reports an unknown holon and the run's index is unchanged. |
-| Repeated | The same signed command ID returns the recorded result. A new command ID with the same DataBook finds the crate by its recorded digest and writes nothing. A different DataBook for a registered crate is a conflict. The catalog is not consulted again. |
+| Repeated | The same signed command ID returns the recorded result. A new command ID with the same DataBook finds the crate by its recorded digest and appends no receipt, though the command ID is recorded in the run's index. A different DataBook for a registered crate is a conflict. The catalog is not consulted again. |
 
 The release is signed with the run's publisher credential, which `recreate` copies into the run's `credentials` directory so that the origin port can publish it. The run is a teaching sandbox on one machine. A deployment would publish new releases from a separate service.
 

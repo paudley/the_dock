@@ -178,6 +178,10 @@ impl Action<'_> {
             c.actor
         );
 
+        ensure!(
+            id != "publisher",
+            "{id} names an existing identity and cannot be registered"
+        );
         if self.w.index.assets.contains_key(id) {
             let existing = self.h(id)?;
             ensure!(
@@ -195,6 +199,7 @@ impl Action<'_> {
             return Ok("admitted".into());
         }
 
+        self.w.ensure_unclaimed(id)?;
         let catalog = self.catalog.context(
             "this port has no profile catalog; start it with --catalog and --catalog-base",
         )?;

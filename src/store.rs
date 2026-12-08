@@ -275,11 +275,37 @@ impl World {
             .to_string_lossy()
             .into_owned())
     }
+    /// Refuse an ID that names a credential the run already holds.
+    ///
+    /// The ID `publisher` is the release signer, and any ID with a signing key file or a
+    /// public key in `trust.json` already has an identity. Registering over either would
+    /// replace it.
+    ///
+    /// # Errors
+    /// The ID is `publisher`, is registered, or has a key file or trust entry.
+    pub fn ensure_unclaimed(&self, id: &str) -> Result<()> {
+        ensure!(
+            id != "publisher"
+                && !self.index.assets.contains_key(id)
+                && !self.trust.contains_key(id)
+                && !self
+                    .dir
+                    .join("credentials")
+                    .join(format!("{id}.key"))
+                    .exists(),
+            "{id} names an existing identity and cannot be registered"
+        );
+        Ok(())
+    }
     /// Publish and register a new asset in the warehouse of its home port.
     ///
     /// The release is signed with the run's publisher credential, the asset gets its own
-    /// signing key and viewing token, and the index lists it. The index is saved by the next
-    /// [`World::commit`], so an error before that commit leaves the run's registry unchanged.
+    /// signing key and viewing token, and the index lists it. The key, token, trust entry and
+    /// release file are written at once. The index is saved by the next [`World::commit`], so
+    /// an error before that commit leaves the registry unchanged but can leave those files.
+    ///
+    /// # Errors
+    /// The ID is not unclaimed (see [`World::ensure_unclaimed`]) or a write fails.
     pub fn register(
         &mut self,
         asset: Asset,
@@ -288,22 +314,15 @@ impl World {
         operations: Vec<String>,
     ) -> Result<()> {
         let id = name(&asset.id)?.to_owned();
-        ensure!(
-            !self.index.assets.contains_key(&id),
-            "{id} is already registered"
-        );
+        self.ensure_unclaimed(&id)?;
         let path = place(&asset.home, "warehouse", &id);
         let bytes = package::release(asset, wasm, shapes, operations, &self.signer("publisher")?)?;
         let head = package::read(&bytes, &self.trust)?.head;
         let credentials = self.dir.join("credentials");
         let key_path = credentials.join(format!("{id}.key"));
-        let signing = if key_path.exists() {
-            package::key(&key_path)?
-        } else {
-            let secret = package::secret()?;
-            save(&key_path, &secret)?;
-            SigningKey::from_bytes(&secret)
-        };
+        let secret = package::secret()?;
+        save(&key_path, &secret)?;
+        let signing = SigningKey::from_bytes(&secret);
         let token_path = credentials.join(format!("{id}.token"));
         if !token_path.exists() {
             save(&token_path, hex::encode(package::secret()?).as_bytes())?;

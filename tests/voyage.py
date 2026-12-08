@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = "https://the-dock.example/catalog"
 FIXTURES = ROOT / "catalog/fixtures"
-BLOCK = re.compile(r"```lua\n<!-- databook:id: {} -->\n(?:<!-- databook:.*? -->\n)+(.*?)^```$", re.M | re.S)
+BLOCK = r"```lua\n<!-- databook:id: {} -->\n(?:<!-- databook:.*? -->\n)+(.*?)^```$"
 
 
 def sha256(data):
@@ -239,6 +239,15 @@ class Exercise:
                 ("bacon-08", "box-r", fixture, "has authority only over", "sender-northfield"),
                 ("bacon-07", "box-r", fixture, "no authority", "sender-lot-01"),
             ]
+            run = self.root / "runs" / self.run
+            names = lambda: sorted(p.name for p in (run / "credentials").iterdir())
+            keys, credentials = (run / "trust.json").read_bytes(), names()
+            takeover = self.root / "bacon-publisher.databook.md"
+            takeover.write_text(fixture.read_text().replace("bacon-07", "publisher"))
+            failed = self.arrive("publisher", "box-r", takeover, succeeds=False)
+            assert "existing identity" in failed, failed
+            assert (run / "trust.json").read_bytes() == keys and names() == credentials
+            assert self.registered() == before
             for crate, container, file, message, actor in refusals:
                 failed = self.origin(actor, "arrive-foreign", crate, container, "market", str(file), succeeds=False)
                 assert message in failed, (message, failed)
@@ -254,7 +263,7 @@ class Exercise:
             assert arrival["request"]["command"]["databook"] == fixture.read_text()
             evidence = arrival["evidence"]
             profile = FIXTURES.parent / "profiles/temperature-fahrenheit-to-celsius-v1.databook.md"
-            block = BLOCK.format(evidence["block"]).search(profile.read_text()).group(1)
+            block = re.compile(BLOCK.format(evidence["block"]), re.M | re.S).search(profile.read_text()).group(1)
             assert evidence["declaration-digest"] == sha256(fixture.read_bytes())
             assert evidence["declared-requirement"] == "32..41 Fahrenheit"
             assert evidence["normalized-requirement"] == "0..5 Celsius"
