@@ -45,17 +45,16 @@ These questions need a host that fetches the catalog and writes a receipt. The f
 
 ## Where the example departs from the DataBook reference
 
-The documents follow the [format reference](https://github.com/kurtcagle/databook/blob/27d014a5e69c3ccbde0a59fb5efc1feea86e7478/SPEC.md) wherever it speaks: plain YAML frontmatter with the five required fields, `shacl` blocks listed in `shapes`, `databook:` comment lines for block metadata, a process stamp on authored documents and a `transformer-library` for the transform. These are the places where the example needs something the reference does not say. Each is a question for the specification.
+The documents follow the [format reference](https://github.com/kurtcagle/databook/blob/27d014a5e69c3ccbde0a59fb5efc1feea86e7478/SPEC.md) wherever it speaks: plain YAML frontmatter with the five required fields, `shacl` blocks listed in `shapes`, `databook:` comment lines for block metadata, a process stamp on authored documents and a `transformer-library` for the transform. These are the places where the example needs something the reference does not say, or where it differs from what the reference says. Each is a question for the specification.
 
 | The reference | The example | Question |
 |---|---|---|
 | A named transform declares `build:inputType` and `build:outputType` as fence labels such as `turtle`. | Both ends of the Fahrenheit conversion are `turtle`, so the transform also names an input shape and an output shape. | Can a transform's contract refer to a shape, so that a Fahrenheit requirement and a Celsius requirement are different types? |
-| A code block is display-only unless it sets `databook:executable: true`, and a runner must obtain explicit confirmation before it executes. The label vocabulary has no Lua. | The `convert` block is `lua` with `databook:executable: true` and `databook:runtime: lua>=5.4`. A host that runs unattended would rely on a standing policy instead of confirmation. | What can stand in for confirmation: an approved digest, a signed approval or both? Does the vocabulary need a `lua` label? |
-| Documents and blocks have no digest. `graph.triple_count` is the only integrity field. | The catalog entry carries a SHA-256 of the whole file, and a receipt would cite a block digest. | Where does a digest live, and what bytes does it cover? A patch release that fixes prose changes the file digest. |
+| A code block is display-only unless it sets `databook:executable: true`, and a runner must obtain explicit confirmation before it executes. The reference permits ordinary code labels such as `python` but does not name Lua. | The `convert` block is `lua` with `databook:executable: true` and `databook:runtime: lua>=5.4`. A host that runs unattended would rely on a standing policy instead of confirmation. | What can stand in for confirmation: an approved digest, a signed approval or both? Does the vocabulary need a `lua` label? |
+| The core format has no document or block digest. `graph.triple_count` is its integrity field, and the encryption profile adds an `auth_tag` for encrypted blocks. | The catalog entry carries a SHA-256 of the whole file, and a receipt would cite a block digest. | Where does a digest live, and what bytes does it cover? A patch release that fixes prose changes the file digest. |
 | The reference defines a manifest, a transformer library and a processor registry. | The catalog is a `databook` with a Turtle block of `dock:` terms that lists profiles a host can adopt. | Does the format need a catalog of adoptable profiles, or can the manifest or library serve? |
 | A library names a transform by a fragment such as `#normalise-turtle`. A block is also addressed by a fragment. | The named transform is `#fahrenheit-to-celsius` and its code block is `#convert`. | Is a fragment a block identifier or an RDF node, and how does a reader tell? |
-| A process stamp requires `inputs`, including for human authoring. | The profiles cite the reference as a `reference` input. A shipper's declaration cites the storage profile as a `constraint`. | What inputs does a person authoring a document have? |
-| An `id` should be dereferenceable. | The IRIs use the reserved `the-dock.example` namespace, and a host maps them to a location. | How does a host learn the mapping, and can a receipt cite the IRI rather than the location? |
+| An `id` should be dereferenceable. | The IRIs use the reserved `the-dock.example` namespace, and a host would need a mapping to a location. | How does a host learn the mapping, and can a receipt cite the IRI rather than the location? |
 
 ## What is published
 
@@ -76,7 +75,7 @@ Every document has an IRI in its header `id`. A profile IRI includes its version
 | Catalog IRI | The configured catalog address | The list of entries in force when the Dock looked. |
 | Profile IRI and version | The catalog entry | The profile document for that version. |
 | Profile digest | The catalog entry's `digest` | Assurance that the fetched bytes are the ones the catalog listed. |
-| Block name | The profile's `handler` header and the transformer's `implementation` | The `convert` block inside the transformer profile. |
+| Block name | The `dock:implementation` property of the transform in the transformer profile's `contract` block | The `convert` block inside the transformer profile. |
 | Block digest | Computed by the host when it loads the block | The exact Lua text that ran. |
 
 A profile digest is `sha256:` followed by the SHA-256 of the DataBook file's bytes. A block digest covers the lines after the block's `databook:` comment lines and before the closing fence, joined by line feeds and ending with a line feed. A host that runs the block computes this digest. A receipt that cites it is meant to let a second reader confirm that the code they read is the code that ran. No host or receipt does this yet.

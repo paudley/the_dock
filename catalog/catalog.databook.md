@@ -49,7 +49,7 @@ Each entry records the profile's version and the SHA-256 digest of its DataBook 
 <https://the-dock.example/catalog/profiles/temperature-fahrenheit-to-celsius/1.0.0> a dock:Profile , dock:TransformerProfile ;
     dock:name "temperature-fahrenheit-to-celsius" ;
     dock:version "1.0.0" ;
-    dock:digest "sha256:c924d0084c2f5ce2a444f1b203810a07e49171aaa5865fb0b96e7f5c87b03efa" ;
+    dock:digest "sha256:91edf0d6bc4b4d0e98d25c2622a99cee2d53357a4bcb76bee26ab5ef0c6526b6" ;
     dock:approval dock:Approved .
 ```
 

@@ -9,7 +9,6 @@ description: >
   Fahrenheit storage requirement into an exact Celsius one. A proposal for this example.
 domain: https://the-dock.example/ns#
 shapes:
-  - https://the-dock.example/ns#FahrenheitStorageRequirementShape
   - https://the-dock.example/ns#CelsiusStorageRequirementShape
 process:
   transformer: "Hand-authored for this example"

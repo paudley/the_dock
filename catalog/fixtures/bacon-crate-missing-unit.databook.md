@@ -20,7 +20,7 @@ process:
 
 # Which unit does the bacon range use?
 
-This copy of the bacon declaration leaves out the temperature unit. A reader sees the numbers 32 and 41 and cannot tell whether they are degrees Fahrenheit, degrees Celsius or something else. The declaration fails the storage requirement shapes on `temperatureUnit`. A receiving dock has to send it back to the shipper before it can compare it with anything.
+This copy of the bacon declaration leaves out the temperature unit. A reader sees the numbers 32 and 41 and cannot tell whether they are degrees Fahrenheit, degrees Celsius or something else. The declaration fails the storage requirement shapes on `temperatureUnit`. A receiving dock has to send it back to the shipper before it can compare it with anything. The header lists the storage requirement shape because that is the shape this negative fixture is written to fail.
 
 ```turtle
 <!-- databook:id: requirement -->
