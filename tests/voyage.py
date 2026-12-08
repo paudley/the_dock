@@ -751,12 +751,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=lambda v: Path(v).resolve())
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as temp:
-        exercise = Exercise(args.binary, Path(temp))
-        try:
-            exercise.run_all()
-        finally:
-            marker = exercise.root / "runs" / exercise.run / ".dock-run"
-            if marker.exists():
-                exercise.dock("stop")
+    # A failed run keeps its runs and each port's server.log, so the failure can be attributed.
+    temp = Path(tempfile.mkdtemp(prefix="dock-voyage-"))
+    exercise = Exercise(args.binary, temp)
+    passed = False
+    try:
+        exercise.run_all()
+        passed = True
+    finally:
+        marker = exercise.root / "runs" / exercise.run / ".dock-run"
+        if marker.exists():
+            exercise.dock("stop")
+        if passed:
+            shutil.rmtree(temp)
+        else:
+            print(f"voyage failed; runs and port logs are kept under {temp}")
     print("Verified mixed sailing, custody, museum loan, scoped disclosure, four-recipient sealed inventories, customs opening and holds at both ports, foreign arrivals through the catalog, live views, handling choices, incidents, retries and contract changes.")

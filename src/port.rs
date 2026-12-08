@@ -176,7 +176,21 @@ fn queued(
         {
             continue;
         }
-        if w.load(id)?.field("stage") != "dispatched" {
+        // A damaged crate in receiving is recorded as this port's reply; it must not end the server.
+        let holon = match w.load(id) {
+            Ok(holon) => holon,
+            Err(e) => {
+                package::save_json(
+                    &loc.join("replies").join(format!("receive-{id}")),
+                    &Reply {
+                        ok: false,
+                        message: format!("{e:#}"),
+                    },
+                )?;
+                continue;
+            }
+        };
+        if holon.field("stage") != "dispatched" {
             continue;
         }
         let c = Command {
