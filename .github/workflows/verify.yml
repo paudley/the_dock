@@ -30,6 +30,7 @@ jobs:
           pipx install uv==0.11.28
           cd catalog
           uv run --locked check.py
+          uv run --locked python test_host.py
       - name: Run both ports and the scenario checks
         run: |
           cargo +stable build --locked --bin dock
