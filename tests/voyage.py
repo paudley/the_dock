@@ -272,6 +272,13 @@ class Exercise:
     def check_holds(self):
         run = self.root / "runs" / self.run
         self.dock("scenario", "outsider")
+        # A sign-in body that is not UTF-8 text is refused, and the port still answers a later command.
+        try:
+            urlopen(Request(self.port_url("rotterdam") + "/session", data=b"\xff\xfe", method="POST"))
+            raise AssertionError("a non-UTF-8 sign-in body was accepted")
+        except HTTPError as error:
+            assert error.code == 400
+        assert "is stopped" not in self.origin("outsider", "--id", "after-bad-body", "clear-export", "lot-03", succeeds=False)
         rotterdam = self.seed_path("customs-rotterdam")
         felixstowe = self.seed_path("customs-felixstowe")
         issued = {rotterdam: rotterdam.read_bytes(), felixstowe: felixstowe.read_bytes()}

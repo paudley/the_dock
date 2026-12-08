@@ -314,8 +314,19 @@ fn http(
         (&Method::Post, "/session") => {
             let mut token = String::new();
             use std::io::Read;
-            req.as_reader().take(128).read_to_string(&mut token)?;
-            if tokens.contains_key(token.trim()) {
+            // A body that is not UTF-8 text is refused; it must not end the server.
+            if req
+                .as_reader()
+                .take(128)
+                .read_to_string(&mut token)
+                .is_err()
+            {
+                (
+                    400,
+                    "text/plain",
+                    "The credential must be UTF-8 text".into(),
+                )
+            } else if tokens.contains_key(token.trim()) {
                 extra.push(header(
                     "Set-Cookie",
                     &format!(
