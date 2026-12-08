@@ -277,22 +277,17 @@ impl World {
     }
     /// Refuse an ID that names a credential the run already holds.
     ///
-    /// The ID `publisher` is the release signer, and any ID with a signing key file or a
-    /// public key in `trust.json` already has an identity. Registering over either would
-    /// replace it.
+    /// The ID `publisher` is the release signer, and an ID that is registered or has a public
+    /// key in `trust.json` already has an identity. Registering over either would replace it.
+    /// A key or token file alone is a leftover of an unfinished registration, not an identity.
     ///
     /// # Errors
-    /// The ID is `publisher`, is registered, or has a key file or trust entry.
+    /// The ID is `publisher`, is registered, or has a trust entry.
     pub fn ensure_unclaimed(&self, id: &str) -> Result<()> {
         ensure!(
             id != "publisher"
                 && !self.index.assets.contains_key(id)
-                && !self.trust.contains_key(id)
-                && !self
-                    .dir
-                    .join("credentials")
-                    .join(format!("{id}.key"))
-                    .exists(),
+                && !self.trust.contains_key(id),
             "{id} names an existing identity and cannot be registered"
         );
         Ok(())
@@ -300,9 +295,10 @@ impl World {
     /// Publish and register a new asset in the warehouse of its home port.
     ///
     /// The release is signed with the run's publisher credential, the asset gets its own
-    /// signing key and viewing token, and the index lists it. The key, token, trust entry and
-    /// release file are written at once. The index is saved by the next [`World::commit`], so
-    /// an error before that commit leaves the registry unchanged but can leave those files.
+    /// signing key and viewing token, and the index lists it. Any earlier key or token file for
+    /// the ID is replaced. The key, token, release file and, last, the trust entry are written
+    /// at once. The index is saved by the next [`World::commit`], so an error before that commit
+    /// leaves the registry unchanged but can leave those files.
     ///
     /// # Errors
     /// The ID is not unclaimed (see [`World::ensure_unclaimed`]) or a write fails.
@@ -324,13 +320,11 @@ impl World {
         save(&key_path, &secret)?;
         let signing = SigningKey::from_bytes(&secret);
         let token_path = credentials.join(format!("{id}.token"));
-        if !token_path.exists() {
-            save(&token_path, hex::encode(package::secret()?).as_bytes())?;
-        }
+        save(&token_path, hex::encode(package::secret()?).as_bytes())?;
         self.trust
             .insert(id.clone(), signing.verifying_key().to_bytes());
-        save_json(&self.dir.join("trust.json"), &self.trust)?;
         save(&self.dir.join(&path), &bytes)?;
+        save_json(&self.dir.join("trust.json"), &self.trust)?;
         self.index.assets.insert(
             id,
             Entry {
