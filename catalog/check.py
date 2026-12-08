@@ -16,8 +16,10 @@ from lupa.lua54 import LuaRuntime
 
 HERE = Path(__file__).resolve().parent
 DOCK = "https://the-dock.example/ns#"
-EXECUTABLE = "<!-- databook:executable: true -->\n"
-BLOCK = re.compile(r"^```([\w-]+)\n<!-- databook:id: ([\w-]+) -->\n(.*?)^```$", re.M | re.S)
+RECOGNISED_TYPES = {"databook", "transformer-library", "processor-registry"}
+REQUIRED = ("id", "title", "type", "version", "created")
+BLOCK = re.compile(r"^```([\w-]+)\n((?:<!-- databook:[\w-]+: .*? -->\n)+)(.*?)^```$", re.M | re.S)
+COMMENT = re.compile(r"<!-- databook:([\w-]+): (.*?) -->")
 
 
 class Book:
@@ -32,10 +34,18 @@ class Book:
         self.header = header
         self.body = body
         self.blocks = {}
-        for language, name, code in BLOCK.findall(body):
+        for language, comments, code in BLOCK.findall(body):
+            meta = dict(COMMENT.findall(comments))
+            name = meta.get("id")
+            if name is None:
+                raise ValueError(f"{path.name}: a {language} block has no databook:id")
             if name in self.blocks:
                 raise ValueError(f"{path.name}: duplicate block {name}")
-            self.blocks[name] = (language, code)
+            self.blocks[name] = (language, meta, code)
+        for key in REQUIRED:
+            self.field(key)
+        if self.field("type") not in RECOGNISED_TYPES:
+            raise ValueError(f"{path.name}: type {self.field('type')} is not a DataBook type")
 
     @property
     def digest(self):
@@ -48,17 +58,20 @@ class Book:
         return match.group(1).strip().strip('"')
 
     def block(self, name, language):
-        actual, code = self.blocks[name]
+        actual, _, code = self.blocks[name]
         if actual != language:
             raise ValueError(f"{self.path.name}: block {name} is {actual}, not {language}")
         return code
 
     def lua(self, name):
-        """Return the executable block's code and its digest."""
+        """Return the executable block's code and its digest.
+
+        The digest covers the lines after the block's databook comment lines.
+        """
         code = self.block(name, "lua")
-        if not code.startswith(EXECUTABLE):
-            raise ValueError(f"{self.path.name}: block {name} is not marked executable")
-        code = code.removeprefix(EXECUTABLE)
+        meta = self.blocks[name][1]
+        if meta.get("executable") != "true" or not meta.get("runtime", "").startswith("lua"):
+            raise ValueError(f"{self.path.name}: block {name} is not marked executable for Lua")
         return code, "sha256:" + hashlib.sha256(code.encode("utf-8")).hexdigest()
 
 
@@ -119,8 +132,8 @@ def check_catalog(catalog, profiles):
 
 
 def main():
-    storage = Book(HERE / "profiles/storage-requirement-1.0.0.databook.md")
-    transformer = Book(HERE / "profiles/temperature-fahrenheit-to-celsius-1.0.0.databook.md")
+    storage = Book(HERE / "profiles/storage-requirement-v1.databook.md")
+    transformer = Book(HERE / "profiles/temperature-fahrenheit-to-celsius-v1.databook.md")
     fixture = Book(HERE / "fixtures/bacon-crate.databook.md")
     missing = Book(HERE / "fixtures/bacon-crate-missing-unit.databook.md")
     if "--digests" in sys.argv:
@@ -129,17 +142,30 @@ def main():
         print("convert", transformer.lua("convert")[1])
         return
 
-    check_catalog(Book(HERE / "catalog.databook.md"), [storage, transformer])
+    catalog_book = Book(HERE / "catalog.databook.md")
+    check_catalog(catalog_book, [storage, transformer])
 
-    shapes = storage.block("shapes", "turtle")
+    # Every shape a header lists must be defined in a shacl block of one of these books.
+    defined = {
+        name
+        for book in (storage, transformer)
+        for language, _, code in book.blocks.values()
+        if language == "shacl"
+        for name in re.findall(r"^dock:(\w+) a sh:NodeShape", code, re.M)
+    }
+    for book in (catalog_book, storage, transformer, fixture, missing):
+        listed = re.findall(r"^  - " + re.escape(DOCK) + r"(\w+)$", book.header.split("process:")[0], re.M)
+        assert set(listed) <= defined, f"{book.path.name}: undefined shapes {set(listed) - defined}"
+
+    shapes = storage.block("shapes", "shacl")
     requirement = fixture.block("requirement", "turtle")
     assert validate(shapes, requirement)["conforms"], "the Fahrenheit fixture must conform"
     report = validate(shapes, missing.block("requirement", "turtle"))
     assert not report["conforms"] and paths(report) == ["temperatureUnit"], paths(report)
     assert validate(shapes, storage.block("worked-example", "turtle"))["conforms"]
 
-    input_shape = transformer.block("input-shape", "turtle")
-    output_shape = transformer.block("output-shape", "turtle")
+    input_shape = transformer.block("input-shape", "shacl")
+    output_shape = transformer.block("output-shape", "shacl")
     assert validate(input_shape, requirement)["conforms"], "input shape must accept the fixture"
     celsius = transformer.block("worked-example", "turtle")
     assert not validate(input_shape, celsius)["conforms"], "input shape must reject Celsius"

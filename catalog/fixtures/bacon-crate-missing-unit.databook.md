@@ -1,16 +1,21 @@
 ---
-"@context":
-  id: "@id"
-  "@vocab": "https://the-dock.example/ns#"
-  profile: {"@type": "@id"}
-  requirement: {"@type": "@id"}
 id: https://northfield-provisions.example/declarations/bacon-07-missing-unit
-type: databook
 title: "Which unit does the bacon range use?"
-version: "1.0.0"
-created: "2026-12-08"
-profile: https://the-dock.example/catalog/profiles/storage-requirement/1.0.0
-requirement: https://northfield-provisions.example/declarations/bacon-07-missing-unit#requirement
+type: databook
+version: 1.0.0
+created: 2026-12-08
+description: >
+  A fictional shipper's storage requirement for one crate of bacon.
+domain: https://the-dock.example/ns#
+shapes:
+  - https://the-dock.example/ns#StorageRequirementShape
+process:
+  transformer: "Shipper's dispatch office (fictional)"
+  transformer_type: human
+  inputs:
+    - iri: https://the-dock.example/catalog/profiles/storage-requirement/1.0.0
+      role: constraint
+      description: "The profile this declaration is written to satisfy"
 ---
 
 # Which unit does the bacon range use?
@@ -19,6 +24,7 @@ This copy of the bacon declaration leaves out the temperature unit. A reader see
 
 ```turtle
 <!-- databook:id: requirement -->
+<!-- databook:label: The crate's storage requirement -->
 @prefix dock: <https://the-dock.example/ns#> .
 
 <https://northfield-provisions.example/crates/bacon-07#requirement> a dock:StorageRequirement ;
@@ -31,4 +37,4 @@ This copy of the bacon declaration leaves out the temperature unit. A reader see
     dock:interval [ dock:fromHour 0 ; dock:toHour 48 ] .
 ```
 
-The [storage requirement profile](../profiles/storage-requirement-1.0.0.databook.md) explains why the unit is required.
+The [storage requirement profile](../profiles/storage-requirement-v1.databook.md) explains why the unit is required.

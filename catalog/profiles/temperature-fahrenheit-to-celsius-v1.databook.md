@@ -1,25 +1,28 @@
 ---
-"@context":
-  id: "@id"
-  "@vocab": "https://the-dock.example/ns#"
-  input: {"@type": "@id"}
-  output: {"@type": "@id"}
-  handler: {"@type": "@id"}
-  example: {"@type": "@id"}
 id: https://the-dock.example/catalog/profiles/temperature-fahrenheit-to-celsius/1.0.0
-type: databook
 title: "Can a Fahrenheit storage requirement become a Celsius one?"
-version: "1.0.0"
-created: "2026-12-08"
-input: https://the-dock.example/catalog/profiles/temperature-fahrenheit-to-celsius/1.0.0#input-shape
-output: https://the-dock.example/catalog/profiles/temperature-fahrenheit-to-celsius/1.0.0#output-shape
-handler: https://the-dock.example/catalog/profiles/temperature-fahrenheit-to-celsius/1.0.0#convert
-example: https://the-dock.example/catalog/profiles/temperature-fahrenheit-to-celsius/1.0.0#worked-example
+type: transformer-library
+version: 1.0.0
+created: 2026-12-08
+description: >
+  A transformer library with one named transform that converts a whole-degree
+  Fahrenheit storage requirement into an exact Celsius one. A proposal for this example.
+domain: https://the-dock.example/ns#
+shapes:
+  - https://the-dock.example/ns#FahrenheitStorageRequirementShape
+  - https://the-dock.example/ns#CelsiusStorageRequirementShape
+process:
+  transformer: "Hand-authored for this example"
+  transformer_type: human
+  inputs:
+    - iri: https://github.com/kurtcagle/databook/blob/27d014a5e69c3ccbde0a59fb5efc1feea86e7478/SPEC.md
+      role: reference
+      description: "DataBook format reference, pinned revision"
 ---
 
 # Can a Fahrenheit storage requirement become a Celsius one?
 
-The Dock decides whether it can take a crate by comparing the cargo's temperature range with what its storage can hold, and it does that in whole degrees Celsius. A bacon crate arrives with a [storage requirement](storage-requirement-1.0.0.databook.md) of 32–41 °F. A host that finds this profile can see what the conversion takes in, what it gives back and what it keeps. It can then decide whether to run the code in this document.
+The Dock decides whether it can take a crate by comparing the cargo's temperature range with what its storage can hold, and it does that in whole degrees Celsius. A bacon crate arrives with a [storage requirement](storage-requirement-v1.databook.md) of 32–41 °F. A host that finds this profile can see what the conversion takes in, what it gives back and what it keeps. It can then decide whether to run the code in this document.
 
 ## What the conversion keeps
 
@@ -39,8 +42,9 @@ The Lua function returns every Celsius bound as a numerator and a denominator, r
 
 Two shapes state the contract. The input shape accepts a storage requirement whose unit is Fahrenheit. The output shape accepts one whose unit is Celsius, with whole-degree bounds. Both build on the checks in the storage profile, so the host validates the node against `StorageRequirementShape` as well.
 
-```turtle
+```shacl
 <!-- databook:id: input-shape -->
+<!-- databook:label: Input: a Fahrenheit storage requirement -->
 @prefix dock: <https://the-dock.example/ns#> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
@@ -52,8 +56,9 @@ dock:FahrenheitStorageRequirementShape a sh:NodeShape ;
     sh:property [ sh:path dock:upperBound ; sh:datatype xsd:integer ; sh:minCount 1 ; sh:maxCount 1 ] .
 ```
 
-```turtle
+```shacl
 <!-- databook:id: output-shape -->
+<!-- databook:label: Output: a Celsius storage requirement -->
 @prefix dock: <https://the-dock.example/ns#> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
@@ -69,9 +74,18 @@ The contract block says which shapes and unit pair a host can match, and what th
 
 ```turtle
 <!-- databook:id: contract -->
+<!-- databook:label: The named transform and what it preserves -->
+@prefix build: <https://w3id.org/databook/ns#> .
+@prefix dct: <http://purl.org/dc/terms/> .
 @prefix dock: <https://the-dock.example/ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
-<https://the-dock.example/catalog/profiles/temperature-fahrenheit-to-celsius/1.0.0> a dock:Transformer ;
+<https://the-dock.example/catalog/profiles/temperature-fahrenheit-to-celsius/1.0.0#fahrenheit-to-celsius> a build:NamedTransform ;
+    build:transformerType "script" ;
+    build:inputType "turtle" ;
+    build:outputType "turtle" ;
+    dct:title "Convert a Fahrenheit storage requirement to Celsius"@en ;
+    dct:created "2026-12-08"^^xsd:date ;
     dock:inputType dock:StorageRequirement ;
     dock:inputShape dock:FahrenheitStorageRequirementShape ;
     dock:outputType dock:StorageRequirement ;
@@ -84,11 +98,13 @@ The contract block says which shapes and unit pair a host can match, and what th
 
 ## The conversion
 
-The block takes the Fahrenheit bounds and returns four integers: the lower bound's numerator and denominator, then the upper bound's. It uses only integer arithmetic, so the result is exact. The block is marked executable. A host runs it only after checking that the profile is the version and digest it expects, and it gives the code no files, network or libraries beyond `string`.
+The block takes the Fahrenheit bounds and returns four integers: the lower bound's numerator and denominator, then the upper bound's. It uses only integer arithmetic, so the result is exact. The block is marked `databook:executable: true` with a `lua>=5.4` runtime. The format reference requires explicit confirmation before a host runs such a block. This profile proposes that a host may instead apply a standing policy: run the block only when the profile is the version and digest the host has approved, and give the code no files, network or libraries beyond `string`.
 
 ```lua
 <!-- databook:id: convert -->
+<!-- databook:label: Exact Fahrenheit-to-Celsius conversion -->
 <!-- databook:executable: true -->
+<!-- databook:runtime: lua>=5.4 -->
 return function(low, high)
     local function gcd(a, b)
         if a < 0 then a = -a end
@@ -114,6 +130,7 @@ Change the lower bound to 33 °F. The function returns `5, 9, 5, 1`. The lower b
 
 ```turtle
 <!-- databook:id: worked-example -->
+<!-- databook:label: The bacon crate's requirement in Celsius -->
 @prefix dock: <https://the-dock.example/ns#> .
 
 <https://northfield-provisions.example/crates/bacon-07#requirement> a dock:StorageRequirement ;
@@ -129,4 +146,4 @@ Change the lower bound to 33 °F. The function returns `5, 9, 5, 1`. The lower b
 
 ## Recover this transformer later
 
-A reader can recover the same transformer from three things: the version IRI in the header, the digest the [catalog](../catalog.databook.md) lists for these exact bytes, and the block name `convert`. The digest of the block itself is the SHA-256 of the lines between the executable marker and the closing fence, joined by line feeds, ending with a line feed. A decision receipt that cites the profile version and that block digest lets a second reader fetch the same code and run it on the shipper's declaration. The [catalog guide](../../docs/catalog.md) gives the steps. The transformer's vocabulary and approval status are proposals for this example.
+A reader can recover the same transformer from three things: the version IRI in the header, the digest the [catalog](../catalog.databook.md) lists for these exact bytes, and the block name `convert`. The digest of the block itself is the SHA-256 of the lines after the block's `databook:` comment lines and before the closing fence, joined by line feeds, ending with a line feed. A decision receipt that cites the profile version and that block digest lets a second reader fetch the same code and run it on the shipper's declaration. The [catalog guide](../../docs/catalog.md) gives the steps. The transformer's vocabulary and approval status are proposals for this example.

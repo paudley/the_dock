@@ -1,16 +1,23 @@
 ---
-"@context":
-  id: "@id"
-  "@vocab": "https://the-dock.example/ns#"
-  shapes: {"@type": "@id"}
-  example: {"@type": "@id"}
 id: https://the-dock.example/catalog/profiles/storage-requirement/1.0.0
-type: databook
 title: "How does a crate state its storage temperature?"
-version: "1.0.0"
-created: "2026-12-08"
-shapes: https://the-dock.example/catalog/profiles/storage-requirement/1.0.0#shapes
-example: https://the-dock.example/catalog/profiles/storage-requirement/1.0.0#worked-example
+type: databook
+version: 1.0.0
+created: 2026-12-08
+description: >
+  The properties a crate's storage requirement must carry, with SHACL shapes
+  and a worked example. A proposal for this example.
+domain: https://the-dock.example/ns#
+shapes:
+  - https://the-dock.example/ns#StorageRequirementShape
+  - https://the-dock.example/ns#IntervalShape
+process:
+  transformer: "Hand-authored for this example"
+  transformer_type: human
+  inputs:
+    - iri: https://github.com/kurtcagle/databook/blob/27d014a5e69c3ccbde0a59fb5efc1feea86e7478/SPEC.md
+      role: reference
+      description: "DataBook format reference, pinned revision"
 ---
 
 # How does a crate state its storage temperature?
@@ -37,8 +44,9 @@ This profile describes the shipper's requirement. It says nothing about what the
 
 The shapes block below is Turtle. `StorageRequirementShape` targets every `StorageRequirement` and checks the five parts. The temperature unit must be present and must be one of the two named units. The lower bound must not exceed the upper bound. The interval must end after it starts.
 
-```turtle
+```shacl
 <!-- databook:id: shapes -->
+<!-- databook:label: Storage requirement shapes -->
 @prefix dock: <https://the-dock.example/ns#> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
@@ -65,6 +73,7 @@ The bacon crate asks for 32–41 °F from hour 0 to hour 48. The example uses th
 
 ```turtle
 <!-- databook:id: worked-example -->
+<!-- databook:label: The bacon crate's requirement in Fahrenheit -->
 @prefix dock: <https://the-dock.example/ns#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
