@@ -37,6 +37,22 @@ def start_catalog():
     return host, f"http://127.0.0.1:{port}"
 
 
+def assert_hidden(items, texts, binaries):
+    """Item text and numbers stay out of every output. Numbers are matched only in parsed JSON outputs,
+    because a short number matches random binary bytes by chance."""
+    def scalars(value):
+        if isinstance(value, dict):
+            return [s for v in value.values() for s in scalars(v)]
+        if isinstance(value, list):
+            return [s for v in value for s in scalars(v)]
+        return [str(value)]
+    numbers = [s for b in texts for s in scalars(json.loads(b))]
+    for item in items:
+        for field in ("description", "reference"):
+            assert all(str(item[field]).encode() not in b for b in texts + binaries), field
+        assert str(item["unit_value_minor"]) not in numbers, "unit_value_minor"
+
+
 class Exercise:
     def __init__(self, binary, root):
         self.binary = binary
@@ -217,11 +233,11 @@ class Exercise:
         index = json.loads((run / "index.json").read_text())
         trust = (run / "trust.json").read_bytes()
         seeds = {p.stem: p.read_bytes() for p in (run / "credentials/recipients").glob("*.seed")}
-        outputs = [json.dumps(v).encode() for v in views.values()]
-        outputs += [f.read_bytes() for f in [run / "index.json", *(run / "locations").rglob("*")] if f.is_file()]
+        texts = [json.dumps(v).encode() for v in views.values()] + [(run / "index.json").read_bytes()]
+        binaries = [f.read_bytes() for f in (run / "locations").rglob("*") if f.is_file()]
         inventories = []
         for crate in crates:
-            outputs.append(self.dock("explain", crate).encode())
+            texts.append(self.dock("explain", crate).encode())
             package = (run / index["assets"][crate]["path"]).read_bytes()
             with tempfile.TemporaryDirectory() as temp:
                 away = Path(temp)
@@ -229,14 +245,12 @@ class Exercise:
                 (away / "trust.json").write_bytes(trust)
                 report = json.loads(self.dock("inspect", "copy.gts", "--json", "--trust", "trust.json", cwd=away))
             assert report["signatures"] == "verified"
-            outputs.append(json.dumps(report).encode())
+            texts.append(json.dumps(report).encode())
             if crate in sealed:
                 inventories.append(self.open_copy(package, trust, seeds["customs-felixstowe"]))
         for inventory in inventories:
-            for item in inventory["items"]:
-                for field in ("description", "reference", "unit_value_minor"):
-                    assert all(str(item[field]).encode() not in b for b in outputs), field
-        assert all(b"unit_value_minor" not in b and b'"quantity"' not in b for b in outputs)
+            assert_hidden(inventory["items"], texts, binaries)
+        assert all(b"unit_value_minor" not in b and b'"quantity"' not in b for b in texts + binaries)
 
     def seed_path(self, actor):
         return self.root / "runs" / self.run / "credentials/recipients" / f"{actor}.seed"
@@ -272,8 +286,18 @@ class Exercise:
         changed = json.loads(text)
         changed["contents"]["items"][0]["quantity"] += 1
         original.write_text(json.dumps(changed))
+        # The observer needs the shipper's signed disclosure before the original-mismatch refusal can be reached.
+        self.origin("sender-lot-03", "disclose-source", "lot-03", "observer")
+        assert "differs from signed declaration" in self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
         self.origin("sender-lot-03", "declare", "lot-03", "merchant")
         self.expect_hold("rotterdam", "lot-03", "changed-original", "mismatch", "differs from the signed declaration")
+        # A declaration over the changed original no longer matches the sealed original, so the observer's
+        # disclosure and an inventory open with the merchant's seed are both refused.
+        self.dock("source-inventory", "lot-03", "--as", "observer", succeeds=False)
+        package = (run / json.loads((run / "index.json").read_text())["assets"]["lot-03"]["path"]).read_bytes()
+        merchant_seed = (run / "credentials/recipients/merchant.seed").read_bytes()
+        refused = self.open_copy(package, (run / "trust.json").read_bytes(), merchant_seed, succeeds=False)
+        assert "differs from the signed declaration" in refused
         original.write_text(text)
         self.origin("sender-lot-03", "declare", "lot-03", "merchant")
         # While held, the crate cannot be packed, stowed or sailed.
@@ -439,19 +463,17 @@ class Exercise:
                    for d in crate["decisions"])
 
         run = self.root / "runs" / self.run
-        outputs = [json.dumps(data).encode() for data in (public, private, self.state("lot-03"))]
-        opened = self.check_sealed_inventories(run, outputs)
-        public_files = [run / "index.json", *(run / "locations").rglob("*")]
-        outputs += [f.read_bytes() for f in public_files if f.is_file()]
-        outputs.append(self.dock("explain", "lot-04").encode())
+        texts = [json.dumps(data).encode() for data in (public, private, self.state("lot-03"))]
+        opened = self.check_sealed_inventories(run, texts)
+        texts.append((run / "index.json").read_bytes())
+        binaries = [f.read_bytes() for f in (run / "locations").rglob("*") if f.is_file()]
+        texts.append(self.dock("explain", "lot-04").encode())
         assert opened["lot-03"]["total_value_minor"] == 46000000
         assert opened["lot-03"]["declared"] and not opened["lot-04"]["declared"]
         assert opened["lot-03"]["items"] == owner["items"]
         for inventory in opened.values():
-            for item in inventory["items"]:
-                for field in ("description", "reference", "unit_value_minor"):
-                    assert all(str(item[field]).encode() not in b for b in outputs), field
-        assert all(b'unit_value_minor' not in b and b'"quantity"' not in b for b in outputs)
+            assert_hidden(inventory["items"], texts, binaries)
+        assert all(b'unit_value_minor' not in b and b'"quantity"' not in b for b in texts + binaries)
 
     def check_inspector(self, package, trust, parts):
         # Only these two portable inputs are available in this directory.

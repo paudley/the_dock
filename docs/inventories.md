@@ -36,7 +36,7 @@ dock inventory-open crate.gts --trust trust.json --recipient-key merchant.seed
 dock inspect crate.gts --trust trust.json --frames
 ```
 
-Both commands need only the three copied files and run from any directory. Substitute the shipper’s seed, `customs-rotterdam.seed` or `customs-felixstowe.seed` to open the same bytes as another recipient. The other crate’s consignee, `borrowing-museum.seed`, receives the unavailable error. The observer’s request receipt says `inventory-access-denied`. The merchant is an intended package recipient and sees `sealed-inventory-unavailable` from the port, which holds no recipient credential. Customs opens the inventory with its own recipient credential when it decides, so the crate’s export receipt records `bound` and the crate clears. [Audience script](../scenarios/inventory-audience.dock) · [Audience checks](../tests/voyage.py)
+Both commands need only the three copied files and run from any directory. Substitute the shipper’s seed, `customs-rotterdam.seed` or `customs-felixstowe.seed` to open the same bytes as another recipient. The other crate’s consignee, `borrowing-museum.seed`, receives the unavailable error. The observer’s request receipt says `inventory-access-denied`. The merchant is an intended package recipient and sees `sealed-inventory-unavailable` from the port, which holds no credential for the merchant. Customs opens the inventory with its own recipient credential when it decides, so the crate’s export receipt records `bound` and the crate clears. [Audience script](../scenarios/inventory-audience.dock) · [Audience checks](../tests/voyage.py)
 
 The disclosure script covers an observer outside the sealed audience. Both scripts tender the jewellery crate, so run this one in a fresh run.
 
