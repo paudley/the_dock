@@ -19,7 +19,7 @@ The service that publishes the catalog belongs with the publisher's side of that
 
 ## What the exercise tests
 
-The example is also a way to find where a draft DataBook, catalog or receipt convention fails when a real host has to use it. Each row is a question the files already put to the format. Findings from running it belong here.
+The example is also a way to find where a draft DataBook, catalog or receipt convention fails when a real host has to use it. The formats are different on purpose. GTS carries signed, replayable history in a binary package. A DataBook is a document a person reads, with addressable blocks. The Dock is where the two meet: a DataBook declaration arrives and a signed GTS receipt answers it. A normative specification that covers both, and possibly OKF alongside them, has to say what crosses between them. The Dock exercises the DataBook and GTS boundary. It does not exercise OKF. Each row is a question the files already put to the format. Findings from running it belong here.
 
 | Question | How the example puts it |
 |---|---|
@@ -29,6 +29,8 @@ The example is also a way to find where a draft DataBook, catalog or receipt con
 | What does a runnable block need to declare? | The block carries an explicit executable marker, and a host runs nothing without it. |
 | What does "approved" mean? | The catalog approves a version for use. Each host still chooses what to trust. |
 | How does an identifier become a location? | The namespace IRIs name the documents. A host maps them to wherever it can fetch them. |
+| Where does a DataBook meet a GTS package? | The receipt cites the declaration by digest and does not carry the document. A reader needs both the signed history and the cited bytes. |
+| Does a file digest survive a format round trip? | A digest over whole DataBook bytes changes if a conversion normalizes the header, even when the body bytes are unchanged. A profile may need to say which bytes a digest covers. |
 | What does a second reader recover? | The declaration digest, profile version and block digest identify what was declared and what was calculated. |
 
 ## What is published
